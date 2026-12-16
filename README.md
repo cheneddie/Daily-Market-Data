@@ -1,0 +1,31 @@
+# Daily Market Data | Premarket Intelligence V0.1
+
+**Status: UI prototype / synthetic data only. No live trading, no official-data download, no validated edge.**
+
+## Open the dashboard
+
+Windows PowerShell:
+
+```powershell
+git clone --branch premarket-v1 https://github.com/cheneddie/Daily-Market-Data.git
+cd Daily-Market-Data
+Start-Process .\dashboard\index.html
+```
+
+No web server, packages, credentials, or network calls are needed to open the demo. The JSON export is synthetic. AM/PM, demonstration date, market symbol, expiry, metric mode, evidence dialogs and stock sorting are interactive. The option panel always represents TXO, not a stock option chain; actor examples are static placeholders. No actual schedule is installed.
+
+## Product contract
+
+- Local-first Windows deployment. Public GitHub stores only source, tests and synthetic fixtures. Never commit market data, keys, reports or private files.
+- Scope: TX/MTX/TMF, TXO, point-in-time index heavyweights and listed stock futures. Separate index futures and each actual stock futures contract. No implied participant-level positions.
+- The goal is to understand the current market state and test participant hypotheses; NOT to invent a market narrative or a trading signal. Distinguish observed fact, alternative hypotheses, falsification and unknown.
+- Fabio integration is research-only: test original MR/BO vs original + premarket context on identical opportunities, timestamps and cost assumptions. No assertion of advantage.
+- Two immutable premarket snapshots (target 08:20/14:40 Taiwan time); supplements after cutoff are independent. Reports can be partial. No live order endpoints.
+- Historical research targets 2023 onward subject to actual availability and causal timing tiers. Free exchange tick archive is rolling 30 trading days, not a complete history. Publication-time assumptions cannot masquerade as observed timestamps.
+- Use Shioaji SSE/subscriptions for current sessions and official archives for reconciliation. Historic ticks can be contaminated; price and volume quality gates are separate.
+- All data collection is disabled until source contracts and local credentials are verified. GitHub Actions only CI with synthetic fixtures, not scraping or real-data jobs.
+
+## Files
+- dashboard/index.html: offline interactive design prototype
+- docs/PRODUCT_AND_DATA_CONTRACT.md: design decisions and acceptance gates
+- .gitignore: excludes local artifacts (also keep actual data outside this repo)
