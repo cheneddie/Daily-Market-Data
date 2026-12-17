@@ -8,6 +8,8 @@ from .research import build,CLASSES
 import requests
 
 ROOT=Path(__file__).resolve().parents[1]
+def collection_schedule(d):
+    return [(name,dt.datetime.combine(d,dt.time(h,m),TW)) for name,h,m in [("AH_FLOW",6,20),("DAY_FLOW",14,0),("POST_1630",16,30),("TICK_RELEASE",17,10),("TICK_RELEASE",18,10)]]
 def schedule(d):
     def at(h,m,z=TW):
         return dt.datetime.combine(d,dt.time(h,m),z).astimezone(TW)
@@ -19,7 +21,7 @@ def atomic_json(path,data):
 def global_quotes(arc,slot):
     key=os.environ.get("TWELVE_DATA_API_KEY")
     if not key:return {"status":"NOT_CONFIGURED","quotes":[],"note":"需自備行情授權；未設定 Twelve Data key"}
-    symbols=os.environ.get("DMD_GLOBAL_SYMBOLS","TSM,UMC,ASX,N225,KS11,SPX,NDX,FTSE").split(",")
+    symbols=os.environ.get("DMD_GLOBAL_SYMBOLS","TSM,UMC,ASX,N225,KS11").split(",")
     symbols=[x.strip() for x in symbols if x.strip()][:10]
     if not symbols:return {"status":"NOT_CONFIGURED","quotes":[]}
     c=Collector(arc)
@@ -43,7 +45,7 @@ def ai_summary(report):
         return {"status":"UNVERIFIED_AI_DRAFT","text":str(r.json().get("response",""))[:5000]}
     except Exception as e:return {"status":"UNAVAILABLE","text":type(e).__name__}
 def snapshot(arc,slot,target,with_quotes=True):
-    started=now(); quotes=global_quotes(arc,slot) if with_quotes else {"status":"SKIPPED","quotes":[]}
+    started=now(); quotes=global_quotes(arc,slot) if with_quotes and slot in ("ASIA","LONDON","NY","POST_1630","MANUAL") else {"status":"SKIPPED","quotes":[]}
     cutoff=iso();analysis=build(arc,cutoff)
     report={"slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff,"status":"RESEARCH_ONLY","late":(now()-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":quotes,"calendar_status":"WEEKDAY_ONLY_UNVERIFIED","reason":"未通過因果樣本外、成本及風險驗證；不允許 AI 製造機率"}
     report["ai"]=ai_summary(report)
@@ -71,13 +73,31 @@ def report_loop(arc,stop):
         stop.wait(5)
 def download_loop(arc,stop,days):
     collector=Collector(arc)
+    next_bootstrap=0
     while not stop.is_set():
+        t=now()
         try:
-            collector.bootstrap(days)
-            atomic_json(arc.root/"analysis.json",build(arc,iso()))
-        except Exception as e:arc.log("bootstrap","rolling","ERROR",type(e).__name__)
-        # One rolling batch per hour, persistent rate limit in SQLite; no aggressive retry.
-        stop.wait(3600)
+            # Collection and report threads are separate; a late source never overwrites a report.
+            if t.weekday()<5:
+                for name,target in collection_schedule(t.date()):
+                    if not 0<=(t-target).total_seconds()<600:continue
+                    slot="COLLECT/"+target.isoformat()+"/"+name
+                    with arc.conn() as conn:
+                        count=conn.execute("INSERT OR IGNORE INTO slots VALUES(?,?,?)",(slot,iso(),"RUNNING")).rowcount
+                    if not count:continue
+                    try:collector.daily_refresh(name);status="DONE_ATTEMPT"
+                    except Exception as e:arc.log("collection",slot,"ERROR",type(e).__name__);status="ERROR"
+                    with arc.conn() as conn:conn.execute("UPDATE slots SET status=? WHERE slot=?",(status,slot))
+                    atomic_json(arc.root/"analysis.json",build(arc,iso()))
+            if time.monotonic()>=next_bootstrap:
+                collector.bootstrap(days)
+                atomic_json(arc.root/"analysis.json",build(arc,iso()))
+                # Resume incomplete bounded backfill at most every six hours; not an hourly full scrape.
+                next_bootstrap=time.monotonic()+21600
+        except Exception as e:
+            arc.log("bootstrap","rolling","ERROR",type(e).__name__)
+            next_bootstrap=time.monotonic()+21600
+        stop.wait(10)
 def serve(arc,port):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -91,7 +111,7 @@ def serve(arc,port):
                 for p in sorted((arc.root/"reports").glob("*.json"),reverse=True)[:10]:
                     try:reports.append(json.loads(p.read_text(encoding="utf-8")))
                     except (OSError,ValueError):pass
-                out["reports"]=reports;out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in schedule(now().date())]
+                out["reports"]=reports;out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
                 raw=json.dumps(out,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
             elif self.path=="/prototype":
                 raw=(ROOT/"dashboard"/"index.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
