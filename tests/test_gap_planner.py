@@ -14,6 +14,7 @@ class GapPlanner(unittest.TestCase):
         self.assertEqual([r["date"] for r in rows],["2026-12-15","2026-12-16"])
         self.assertEqual(rows[1]["displayed_publication"],"2026-12-16T16:39:02+08:00")
         with self.assertRaises(ValueError):parse_listing(html(),"opt_tick")
+        with self.assertRaises(ValueError):parse_listing(html().replace(b"</title>",("</title><a>前30個交易日選擇權每筆成交資料</a>").encode()),"opt_tick")
         with self.assertRaises(ValueError):parse_listing(html().replace(b"*.csv",b"*.other"),"fut_tick")
         with self.assertRaises(ValueError):parse_listing(html(rows=[("2026/12/15 16:40:02","2026/12/16")]),"fut_tick")
     def test_per_source_date_gap_and_integrity(self):
