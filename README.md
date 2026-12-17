@@ -1,6 +1,10 @@
-# Daily Market Data | Premarket Intelligence V0.2
+# Daily Market Data | Premarket Intelligence V0.3 pilot
 
-**Status: UI prototype / synthetic data only. No live trading, no official-data download, no validated edge.**
+**Status: Local runnable collection/research pilot + separate synthetic UI. No live trading or validated edge. Live-source integration not yet verified.**
+
+## Windows local pilot
+
+See [Local pilot startup and safety contract](docs/LOCAL_PILOT.md). Start with `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1 -Offline` for offline self-tests and local monitoring. Omit `-Offline` to enable the bounded first-month collection. The old UI below is synthetic and remains separate. All data and API credentials stay local.
 
 ## Open the dashboard
 
