@@ -78,7 +78,7 @@ class Archive:
         with self.conn() as c:c.execute("INSERT OR IGNORE INTO files(source,scope,sha,path,bytes,received,rows,status) VALUES(?,?,?,?,?,?,?,'ARCHIVED')",(s,k,digest,str(dest.relative_to(self.root)),size,iso(),rows))
         self.log(s,k,"ARCHIVED",f"{size} bytes; schema/transport only; market QA pending")
     def status(self):
-        with self.conn() as c:return {"files":[dict(r) for r in c.execute("SELECT * FROM files ORDER BY id DESC LIMIT 500")],"jobs":[dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 200")],"slots":[dict(r) for r in c.execute("SELECT * FROM slots ORDER BY started DESC LIMIT 50")],"blocks":[dict(r) for r in c.execute("SELECT * FROM blocks")]}
+        with self.conn() as c:return {"coverage":{r["source"]:{"scopes":r["scopes"],"versions":r["versions"]} for r in c.execute("SELECT source,count(DISTINCT scope) AS scopes,count(*) AS versions FROM files WHERE status='ARCHIVED' GROUP BY source")},"files":[dict(r) for r in c.execute("SELECT * FROM files ORDER BY id DESC LIMIT 500")],"jobs":[dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 200")],"slots":[dict(r) for r in c.execute("SELECT * FROM slots ORDER BY started DESC LIMIT 50")],"blocks":[dict(r) for r in c.execute("SELECT * FROM blocks")]}
 class BudgetError(Exception): pass
 class Collector:
     def __init__(self,arc,delay=10,session=None):
@@ -97,6 +97,8 @@ class Collector:
             c.execute("INSERT INTO requests(host,epoch) VALUES(?,?)",(host,time.time()))
             return c.execute("SELECT last_insert_rowid()").fetchone()[0]
     def request(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000):
+        # Default-deny admission. No live source has completed the source contract.
+        raise PermissionError("SOURCE_NOT_ADMITTED: external download disabled in Slice 0")
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
         import shutil
