@@ -101,7 +101,8 @@ class Collector:
             if last and t-last<self.delay:time.sleep(self.delay-(t-last))
             c.execute("INSERT INTO requests(host,epoch) VALUES(?,?)",(host,time.time()))
             return c.execute("SELECT last_insert_rowid()").fetchone()[0]
-    def request(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000):
+    def request_to_file(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000,*,suffix=".part"):
+        from .streaming import spool,CHUNK
         require_admission(method,url)
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
@@ -109,6 +110,9 @@ class Collector:
         disk=shutil.disk_usage(self.a.root)
         if disk.free<max(2_000_000_000,disk.total*.10):raise BudgetError("local disk below safety watermark")
         rid=self.reserve(host);n=0
+        def count(size):
+            nonlocal n
+            n=size
         try:
             headers={"User-Agent":"DMD-local-research/0.3 (single-worker; low-rate)"}
             if referer:headers["Referer"]=referer
@@ -125,14 +129,14 @@ class Collector:
                     with self.a.conn() as c:c.execute("INSERT OR REPLACE INTO blocks VALUES(?,?,?)",(host,until,str(r.status_code)))
                     raise BudgetError("HTTP "+str(r.status_code)+"; stop this source")
                 if r.status_code!=200:raise ValueError("HTTP "+str(r.status_code))
-                chunks=[]
-                for chunk in r.iter_content(1024*1024):
-                    n+=len(chunk)
-                    if n>limit:raise ValueError("response size cap exceeded")
-                    chunks.append(chunk)
-                return b"".join(chunks)
+                return spool(r.iter_content(CHUNK),self.a.root,limit,on_bytes=count,deadline=time.monotonic()+300,suffix=suffix)[0]
         finally:
             with self.a.conn() as c:c.execute("UPDATE requests SET bytes=? WHERE rowid=?",(n,rid))
+    def request(self,url,method="GET",params=None,data=None,referer=None,limit=20_000_000):
+        # Small structured response compatibility; large tick files use request_to_file.
+        path=self.request_to_file(url,method,params,data,referer,min(limit,20_000_000))
+        try:return path.read_bytes()
+        finally:path.unlink(missing_ok=True)
     def collect(self,s,k,fetch,kind="csv",refresh=False):
         if not refresh and self.a.existing(s,k):return
         if refresh:
@@ -145,9 +149,13 @@ class Collector:
         temp=None
         try:
             raw=fetch()
-            if not raw:raise ValueError("empty response")
+            if isinstance(raw,Path):
+                temp=raw
+                if kind!="zip":raise ValueError("file transport reserved for ZIP")
+                if not temp.stat().st_size:raise ValueError("empty response")
+            elif not raw:raise ValueError("empty response")
             if kind=="zip":
-                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                with zipfile.ZipFile(temp if temp else io.BytesIO(raw)) as z:
                     members=[i for i in z.infolist() if not i.is_dir()]
                     if not members or sum(i.file_size for i in members)>4_000_000_000:raise ValueError("ZIP expanded size cap")
                     if any(not i.filename.lower().endswith((".csv",".rpt")) for i in members):raise ValueError("unexpected ZIP member")
@@ -162,9 +170,10 @@ class Collector:
             else:
                 j=json.loads(raw);rows=len(j.get("data",[])) if isinstance(j,dict) else len(j)
                 if not rows:raise ValueError("no JSON records")
-            import tempfile
-            with tempfile.NamedTemporaryFile(dir=self.a.root,suffix="."+kind,delete=False) as fp:
-                temp=Path(fp.name);fp.write(raw)
+            if temp is None:
+                import tempfile
+                with tempfile.NamedTemporaryFile(dir=self.a.root,suffix="."+kind,delete=False) as fp:
+                    temp=Path(fp.name);fp.write(raw)
             self.a.register(s,k,temp,rows)
         except BudgetError as e:self.a.log(s,k,"DEFERRED",str(e));raise
         except Exception as e:
@@ -216,7 +225,7 @@ class Collector:
         for d in sorted(set(x for ds in lists.values() for x in ds),reverse=True):
             for s,dates in lists.items():
                 if d not in dates:continue
-                try:self.collect(s,str(d),lambda d=d,s=s:self.request(tick_url(s,d),referer=BASE+PAGES[s]),"zip")
+                try:self.collect(s,str(d),lambda d=d,s=s:self.request_to_file(tick_url(s,d),referer=BASE+PAGES[s],suffix=".zip"),"zip")
                 except BudgetError:return
     def index(self,start,end):
         d=start.replace(day=1)
