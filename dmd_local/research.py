@@ -74,6 +74,55 @@ def research(bars):
             history.append(r["range"]);prior=current
         results.append({"product":p,"session":s,"dates":len(dates),"labeled":len(labels),"walk_forward_n":len(trials),"baseline_brier":round(st.mean(x[0] for x in trials),5) if trials else None,"prior_direction_brier":round(st.mean(x[1] for x in trials),5) if trials else None,"class_counts":dict(Counter(x[0] for x in labels)),"status":"EXPLORATORY_ONLY" if trials else "INSUFFICIENT","forecast":None})
     return results
+def option_snapshot(arc,cutoff):
+    # Observed subset only; no verified full-chain or simultaneous quotes.
+    rows={}
+    for f,rr in records(arc,"opt_daily",cutoff):
+        for r in rr:
+            d=day(pick(r,"交易日期","日期"));p=clean(pick(r,"契約","契約代號","商品代號") or "")
+            m=clean(pick(r,"到期月份(週別)","到期月份","到期月份（週別）") or "")
+            session=clean(pick(r,"交易時段","交易時段別") or "")
+            cp=clean(pick(r,"買賣權","買權/賣權") or "").upper()
+            cp="C" if cp in ("C","CALL","買權") else "P" if cp in ("P","PUT","賣權") else None
+            k=number(pick(r,"履約價","履約價格"));oi=number(pick(r,"未沖銷契約數","未沖銷契約數量"))
+            if d and p=="TXO" and m and cp and k and oi is not None and oi>=0 and session in ("一般","一般交易時段","日盤","Regular","一般交易"):
+                rows[d,m,k,cp]=oi
+    if not rows:return []
+    latest=max(k[0] for k in rows);group=defaultdict(dict)
+    for (d,m,k,cp),v in rows.items():
+        if d==latest:group[m][k,cp]=v
+    out=[]
+    for m,a in sorted(group.items()):
+        ks=sorted({k for k,_ in a})
+        if not ks:continue
+        call=sorted([(k,v) for (k,cp),v in a.items() if cp=="C"],key=lambda x:-x[1])[:3]
+        put=sorted([(k,v) for (k,cp),v in a.items() if cp=="P"],key=lambda x:-x[1])[:3]
+        # Incomplete chain cannot be called full max pain. Return subset argmin only.
+        costs=[(sum(v*(max(x-k,0) if cp=="C" else max(k-x,0)) for (k,cp),v in a.items()),x) for x in ks]
+        mincost=min(v for v,_ in costs)
+        out.append({"date":latest,"expiry_code":m,"strike_count":len(ks),"paired_strikes":sum((k,"C") in a and (k,"P") in a for k in ks),"call_oi_top":call,"put_oi_top":put,"observed_subset_payout_min":[x for v,x in costs if v==mincost],"status":"DESCRIPTIVE_UNVERIFIED_CHAIN"})
+    return out
+def stock_comparison(arc,cutoff,index):
+    by=defaultdict(dict)
+    with arc.conn() as c:files=c.execute("SELECT * FROM files WHERE source='twse_stock' AND received<=? ORDER BY id",(cutoff,)).fetchall()
+    for f in files:
+        try:
+            j=json.loads((arc.root/f["path"]).read_bytes());symbol=f["scope"].split("/")[0];fields=j["fields"];di=next(i for i,k in enumerate(fields) if "日期" in k);ci=fields.index("收盤價")
+            for r in j["data"]:
+                d=day(r[di]);v=number(r[ci])
+                if d and v and v>0:by[symbol][d]=v
+        except (OSError,ValueError,KeyError,StopIteration,IndexError):continue
+    out=[]
+    for symbol,prices in sorted(by.items()):
+        pairs=[]
+        for d0,d1 in zip(sorted(index),sorted(index)[1:]):
+            if d0 in prices and d1 in prices:pairs.append((prices[d1]/prices[d0]-1,index[d1]/index[d0]-1))
+        corr=None
+        if len(pairs)>=3:
+            try:corr=round(st.correlation([p[0] for p in pairs],[p[1] for p in pairs]),5)
+            except st.StatisticsError:pass
+        out.append({"stock":symbol,"days":len(prices),"paired_n":len(pairs),"same_day_corr":corr,"status":"DESCRIPTIVE_UNADJUSTED"})
+    return out
 def build(arc,cutoff):
     b=futures(arc,cutoff)
     index={}
@@ -97,4 +146,4 @@ def build(arc,cutoff):
     if len(pairs)>=3:
         try:corr=round(st.correlation([p[0] for p in pairs],[p[1] for p in pairs]),5)
         except st.StatisticsError:pass
-    return {"cutoff":cutoff,"status":"EXPLORATORY_ONLY","futures_rows":len(b),"index_days":len(index),"tx_index_same_day_n":len(pairs),"tx_index_same_day_corr":corr,"daily_baselines":research(b),"limitations":["資料日期不等於歷史可用時間；尚未驗證發布時間。","每日 OHLC 基準不是盤前可執行策略；沒有成交成本、樣本外封存及置信區間。","Tick、法人、選擇權、GEX、IV、Fabio、權值股與跨市場預測尚未經 canonical QA；不產生機率。"],"scenario_probabilities":{k:None for k in CLASSES}}
+    return {"cutoff":cutoff,"status":"EXPLORATORY_ONLY","futures_rows":len(b),"index_days":len(index),"tx_index_same_day_n":len(pairs),"tx_index_same_day_corr":corr,"daily_baselines":research(b),"option_positioning":option_snapshot(arc,cutoff),"stock_comparison":stock_comparison(arc,cutoff,index),"limitations":["資料日期不等於歷史可用時間；尚未驗證發布時間。","每日 OHLC 基準不是盤前可執行策略；沒有成交成本、樣本外封存及置信區間。","Tick、法人、選擇權、GEX、IV、Fabio、權值股與跨市場預測尚未經 canonical QA；不產生機率。"],"scenario_probabilities":{k:None for k in CLASSES}}
