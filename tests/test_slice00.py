@@ -80,4 +80,13 @@ class SliceZero(unittest.TestCase):
             self.assertEqual(len(futures(a,cutoff)),0)
             with patch("dmd_local.research.eligible_received",return_value=True):
                 self.assertEqual(len(futures(a,cutoff)),1)
+    def test_reject_injected_prediction_and_ai(self):
+        from dmd_local.app import report_view
+        original={"slot":"AM","scheduled":"2026-12-17T08:20:00+08:00","cutoff":"2026-12-17T08:10:00+08:00","scenario_probabilities":{"大波動上漲":0.99},"decision":"BUY","ai":{"text":"假機率99%"}}
+        result=report_view(original)
+        self.assertEqual(result["decision"],"WAIT")
+        self.assertTrue(all(v is None for v in result["scenario_probabilities"].values()))
+        self.assertEqual(result["status"],"LEGACY_UNVERIFIED")
+        self.assertNotIn("99%",result["ai"]["text"])
+        self.assertEqual(original["scenario_probabilities"]["大波動上漲"],0.99)
 if __name__=="__main__":unittest.main()
