@@ -1,5 +1,5 @@
 """Canonical evidence projection, not a trading-data admission path."""
-import argparse,datetime as dt,hashlib,json,re
+import argparse,csv,datetime as dt,hashlib,json,re
 from pathlib import Path
 from .collector import TW,now
 from .manual_probe import URL,CAP
@@ -48,7 +48,7 @@ def build(root,start,end,cutoff):
                     "forecast_eligible":False,"source_admitted":False})
         result["status"]="INSPECTION_ONLY" if all(x["status"]=="INSPECTION_ONLY" for x in result["products"].values()) else "PARTIAL_OR_BLOCKED"
         return result
-    except (OSError,ValueError,KeyError,TypeError,UnicodeError):
+    except (OSError,ValueError,KeyError,TypeError,UnicodeError,csv.Error):
         result.update({"status":"INTEGRITY_OR_SCHEMA_ERROR","rows":[],"products":{}})
         return result
 
