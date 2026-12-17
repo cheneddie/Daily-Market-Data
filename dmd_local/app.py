@@ -87,6 +87,8 @@ def snapshot(arc,slot,target,with_quotes=False):
     report={"schema_version":"slice00.1","data_class":archive_data_class(arc),"availability_basis":"ARCHIVE_RECEIPT_ONLY","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
     report["completed"]=now().isoformat()
     report["late"]=report["late"] or (now()-target).total_seconds()>60
+    # Apply the same projection on creation and read; the first and later views must agree.
+    report=report_view(report)
     # Atomic publish without replacement, including concurrent manual callers.
     import tempfile
     with tempfile.NamedTemporaryFile(dir=dest,suffix=".tmp",delete=False) as fp:
