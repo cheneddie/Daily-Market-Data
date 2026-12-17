@@ -117,6 +117,28 @@ def ingest(root,path,product,start,end):
     write_once(dest/"reports"/(stamp+"_"+scope+"_"+digest[:12]+".json"),
         json.dumps(r,ensure_ascii=False,allow_nan=False,indent=2).encode("utf-8"))
     return r
+def list_inspections(root):
+    out=[]
+    dest=Path(root)/"source_inspection"
+    for path in sorted((dest/"reports").glob("*.json"),reverse=True)[:10]:
+        try:
+            if path.stat().st_size>100_000_000:continue
+            r=json.loads(path.read_text(encoding="utf-8"))
+            digest=r["sha256"]
+            if not re.fullmatch(r"[a-f0-9]{64}",digest):continue
+            raw_path=dest/"raw"/(digest+".csv")
+            with raw_path.open("rb") as fp:raw=fp.read(MAX_BYTES+1)
+            if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError("raw hash mismatch")
+            scope=r["scope"]
+            # Recompute from bytes: persisted report contents are not authoritative.
+            x=inspect(raw,scope["product"],scope["start"],scope["end"])
+            out.append({"scope":scope,"sha256":digest,"imported_at":r.get("imported_at"),"status":x["status"],
+              "data_class":x["data_class"],"rows_count":x["rows_count"],"error_count":len(x["errors"]),
+              "excluded_count":len(x["excluded"]),"rows_preview":x["rows"][:20],"errors_preview":x["errors"][:10]})
+        except (OSError,ValueError,KeyError,TypeError,UnicodeError,csv.Error):
+            out.append({"status":"INTEGRITY_OR_SCHEMA_ERROR","data_class":"USER_SUPPLIED_UNVERIFIED","rows_preview":[]})
+    return out
+
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--data",required=True);p.add_argument("--csv",required=True)
     p.add_argument("--product",choices=["TX","MTX"],required=True);p.add_argument("--start",required=True);p.add_argument("--end",required=True)
