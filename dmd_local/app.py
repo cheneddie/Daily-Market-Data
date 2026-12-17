@@ -156,6 +156,8 @@ def serve(arc,port):
             elif self.path=="/api/status":
                 out=arc.status()
                 out["data_class"]=archive_data_class(arc)
+                from .source_probe import list_inspections
+                out["source_inspections"]=list_inspections(arc.root)
                 try:out["bootstrap_window"]=json.loads((arc.root/"bootstrap_window.json").read_text(encoding="utf-8"))
                 except (OSError,ValueError):out["bootstrap_window"]=None
                 try:out["analysis"]=json.loads((arc.root/"analysis.json").read_text(encoding="utf-8"))
