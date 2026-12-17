@@ -1,7 +1,7 @@
 name: Dashboard CI
 on:
   push:
-    branches: [premarket-v1]
+    branches: [main, premarket-v1, 'development/**', 'fix/**', 'research/**']
   pull_request:
   workflow_dispatch:
 permissions:
