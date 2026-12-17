@@ -22,7 +22,8 @@ def atomic_json(path,data):
 def global_quotes(arc,slot):
     key=os.environ.get("TWELVE_DATA_API_KEY")
     if not key:return {"status":"NOT_CONFIGURED","quotes":[],"note":"需自備行情授權；未設定 Twelve Data key"}
-    symbols=os.environ.get("DMD_GLOBAL_SYMBOLS","TSM,UMC,ASX,N225,KS11").split(",")
+    defaults={"ASIA":"TSM,UMC,ASX,N225,KS11","LONDON":"FTSE,DAX,N225,KS11","NY":"TSM,UMC,ASX,SPX,NDX","POST_1630":"FTSE,DAX,N225,KS11"}
+    symbols=os.environ.get("DMD_SYMBOLS_"+slot,os.environ.get("DMD_GLOBAL_SYMBOLS",defaults.get(slot,"TSM,UMC,ASX,N225,KS11"))).split(",")
     symbols=[x.strip() for x in symbols if x.strip()][:10]
     if not symbols:return {"status":"NOT_CONFIGURED","quotes":[]}
     c=Collector(arc)
