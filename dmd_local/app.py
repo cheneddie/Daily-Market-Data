@@ -20,6 +20,7 @@ def atomic_json(path,data):
     temp.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
     os.replace(temp,path)
 def global_quotes(arc,slot):
+    # Candidate requests remain blocked by require_admission at the HTTP boundary.
     key=os.environ.get("TWELVE_DATA_API_KEY")
     if not key:return {"status":"NOT_CONFIGURED","quotes":[],"note":"需自備行情授權；未設定 Twelve Data key"}
     defaults={"ASIA":"TSM,UMC,ASX,N225,KS11","LONDON":"FTSE,DAX,N225,KS11","NY":"TSM,UMC,ASX,SPX,NDX","POST_1630":"FTSE,DAX,N225,KS11"}
@@ -38,6 +39,8 @@ def global_quotes(arc,slot):
         return {"status":"UNVERIFIED" if rows else "PROVIDER_ERROR","quotes":rows,"note":"未驗證各商品市場時間、延遲及行情授權；不可進入機率模型"}
     except Exception as e:return {"status":"UNAVAILABLE","quotes":[],"note":type(e).__name__}
 def ai_summary(report):
+    # Retain the candidate adapter, but no unvalidated generated text enters reports.
+    return {"status":"DISABLED","text":"AI source not admitted"}
     # Optional local Ollama only; no credentials or raw trades leave local machine.
     model=os.environ.get("DMD_OLLAMA_MODEL")
     if not model:return {"status":"NOT_CONFIGURED","text":"AI 未設定；機率與交易劇本資格由量化引擎決定。"}
@@ -53,6 +56,11 @@ def report_cutoff(slot,target):
     if slot=="PM":return target.replace(hour=14,minute=25,second=0,microsecond=0)
     return target
 
+def archive_data_class(arc):
+    # Legacy archives lack per-payload provenance. Never claim validated real data.
+    marker=arc.root/"synthetic_fixture.marker"
+    return "SYNTHETIC" if marker.is_file() else "REAL_UNVERIFIED"
+
 def snapshot(arc,slot,target,with_quotes=False):
     # Slice 0: only local archive; provider and AI deliberately disabled pending admission.
     started=now(); cutoff=report_cutoff(slot,target)
@@ -64,7 +72,7 @@ def snapshot(arc,slot,target,with_quotes=False):
     path=dest/name
     if path.exists():return json.loads(path.read_text(encoding="utf-8"))
     analysis=build(arc,cutoff.isoformat())
-    report={"schema_version":"slice00.1","data_class":"REAL_UNVERIFIED_OR_LOCAL_FIXTURE","availability_basis":"ARCHIVE_RECEIPT_ONLY","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
+    report={"schema_version":"slice00.1","data_class":archive_data_class(arc),"availability_basis":"ARCHIVE_RECEIPT_ONLY","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
     report["completed"]=now().isoformat()
     report["late"]=report["late"] or (now()-target).total_seconds()>60
     # Atomic publish without replacement, including concurrent manual callers.
@@ -76,10 +84,14 @@ def snapshot(arc,slot,target,with_quotes=False):
         except FileExistsError:return json.loads(path.read_text(encoding="utf-8"))
     finally:tmp.unlink(missing_ok=True)
     return report
+def automatic_schedule_admitted(date):
+    # No verified product/session calendar yet; never infer from weekday alone.
+    return False
+
 def report_loop(arc,stop):
     while not stop.is_set():
         t=now()
-        if False: # automatic schedule blocked until exchange calendar admission
+        if automatic_schedule_admitted(t.date()):
             for name,target in schedule(t.date()):
                 age=(t-target).total_seconds()
                 if not 0<=age<60:continue
@@ -92,13 +104,14 @@ def report_loop(arc,stop):
                 with arc.conn() as c:c.execute("UPDATE slots SET status=? WHERE slot=?",(status,slot))
         stop.wait(5)
 def download_loop(arc,stop,days):
+    if not automatic_schedule_admitted(now().date()):return
     collector=Collector(arc)
     next_bootstrap=0
     while not stop.is_set():
         t=now()
         try:
             # Collection and report threads are separate; a late source never overwrites a report.
-            if t.weekday()<5:
+            if automatic_schedule_admitted(t.date()):
                 for name,target in collection_schedule(t.date()):
                     if not 0<=(t-target).total_seconds()<600:continue
                     slot="COLLECT/"+target.isoformat()+"/"+name
@@ -128,6 +141,7 @@ def serve(arc,port):
                 raw=(ROOT/"dashboard"/"local.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
             elif self.path=="/api/status":
                 out=arc.status()
+                out["data_class"]=archive_data_class(arc)
                 try:out["bootstrap_window"]=json.loads((arc.root/"bootstrap_window.json").read_text(encoding="utf-8"))
                 except (OSError,ValueError):out["bootstrap_window"]=None
                 try:out["analysis"]=json.loads((arc.root/"analysis.json").read_text(encoding="utf-8"))
