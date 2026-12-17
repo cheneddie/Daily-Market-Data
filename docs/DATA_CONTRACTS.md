@@ -1,0 +1,11 @@
+# Slice 1 first vertical slice — source contract (not admitted)
+
+User task: inspect a trustworthy TX/MTX report using actual contract, trading date, session, as-of and source evidence, with missing data visible. Baseline: manually inspect official report. Action enabled: verify market state, not trade.
+
+Candidate only: TAIFEX futures daily market report for TX/MTX. Before any unattended fetch, manually verify one official payload and permission; exact endpoint, method, params, response headers/encoding, schema, publication/receipt, official session calendar, contract roll and scope, volume units, OI availability/revision. Capture raw response SHA and observed receipt/available time locally; no raw data in git. Do not infer night trading date from weekday. Unknown source contract remains denied.
+
+Input: immutable original payload, observed metadata and actual session calendar. Output: canonical typed price/volume/OI fields and row-level evidence, independent quality statuses, reason codes, cutoff-specific version. No valid value without provenance. Keep archive receipt as conservative bound only; record published_at, received_at, available_at separately on actual source. Missing late, invalid volume, mixed contracts or future timestamps must block only dependent features. Never silently coerce blank to zero.
+
+Acceptance: one low-volume source validation with authorization, compare representative rows to official source, prove actual contract/session/date/units, fixed boundary including 08:10/14:25 and late revision, render frozen report and latest separately, restart preserving hashes, drill down to evidence, verify no external UI requests. CI fixture proves integration mechanics only. User's Windows test and actual payload are separate gates. Kill or defer if scope or timestamps cannot be verified. No statistical trading advantage claimed at descriptive stage; no unnecessary model or API dependencies.
+
+Feature ID S1-TX-MTX; evidence level synthetic integration until actual source validation. Minimum meaningful improvement: reliably reproduce official observed rows and cutoff selection with zero known semantic mismatches; no arbitrary percentage score. Owner dmd_local; version draft 0.1. Dependencies: Slice 0 required gates and reviewed source/calendar contract.
