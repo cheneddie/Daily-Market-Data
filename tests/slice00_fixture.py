@@ -5,7 +5,7 @@ from unittest.mock import patch
 from dmd_local.collector import Archive,Collector,TW
 from dmd_local.app import snapshot,atomic_json
 from dmd_local.research import build
-a=Archive(Path(sys.argv[1]));c=Collector(a)
+a=Archive(Path(sys.argv[1]));(a.root/"synthetic_fixture.marker").touch();c=Collector(a)
 for i,m in [(9,"202612"),(11,"202701")]:
     raw=f"日期,契約代號,到期月份(週別),交易時段,開盤價,最高價,最低價,最後成交價\n2026/12/16,TX,{m},一般,37000,37100,36900,37050\n".encode("cp950")
     c.collect("fut_daily",m,lambda:raw)
