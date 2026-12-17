@@ -20,6 +20,7 @@ def atomic_json(path,data):
     temp.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
     os.replace(temp,path)
 def global_quotes(arc,slot):
+    # Candidate requests remain blocked by require_admission at the HTTP boundary.
     key=os.environ.get("TWELVE_DATA_API_KEY")
     if not key:return {"status":"NOT_CONFIGURED","quotes":[],"note":"需自備行情授權；未設定 Twelve Data key"}
     defaults={"ASIA":"TSM,UMC,ASX,N225,KS11","LONDON":"FTSE,DAX,N225,KS11","NY":"TSM,UMC,ASX,SPX,NDX","POST_1630":"FTSE,DAX,N225,KS11"}
@@ -38,6 +39,8 @@ def global_quotes(arc,slot):
         return {"status":"UNVERIFIED" if rows else "PROVIDER_ERROR","quotes":rows,"note":"未驗證各商品市場時間、延遲及行情授權；不可進入機率模型"}
     except Exception as e:return {"status":"UNAVAILABLE","quotes":[],"note":type(e).__name__}
 def ai_summary(report):
+    # Retain the candidate adapter, but no unvalidated generated text enters reports.
+    return {"status":"DISABLED","text":"AI source not admitted"}
     # Optional local Ollama only; no credentials or raw trades leave local machine.
     model=os.environ.get("DMD_OLLAMA_MODEL")
     if not model:return {"status":"NOT_CONFIGURED","text":"AI 未設定；機率與交易劇本資格由量化引擎決定。"}
@@ -46,22 +49,63 @@ def ai_summary(report):
         r=requests.post("http://127.0.0.1:11434/api/generate",json={"model":model,"prompt":prompt,"stream":False},timeout=(2,60));r.raise_for_status()
         return {"status":"UNVERIFIED_AI_DRAFT","text":str(r.json().get("response",""))[:5000]}
     except Exception as e:return {"status":"UNAVAILABLE","text":type(e).__name__}
-def snapshot(arc,slot,target,with_quotes=True):
-    started=now(); quotes=global_quotes(arc,slot) if with_quotes and slot in ("ASIA","LONDON","NY","POST_1630","MANUAL") else {"status":"SKIPPED","quotes":[]}
-    cutoff=iso();analysis=build(arc,cutoff)
-    report={"slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff,"status":"RESEARCH_ONLY","late":(now()-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":quotes,"calendar_status":"WEEKDAY_ONLY_UNVERIFIED","reason":"未通過因果樣本外、成本及風險驗證；不允許 AI 製造機率"}
-    report["ai"]=ai_summary(report)
-    report["completed"]=iso()
-    report["late"]=report["late"] or (now()-target).total_seconds()>60
+def report_cutoff(slot,target):
+    if target.tzinfo is None or target.utcoffset() is None:raise ValueError("timezone-aware target required")
+    target=target.astimezone(TW)
+    if slot=="AM":return target.replace(hour=8,minute=10,second=0,microsecond=0)
+    if slot=="PM":return target.replace(hour=14,minute=25,second=0,microsecond=0)
+    return target
+
+def archive_data_class(arc):
+    # Legacy archives lack per-payload provenance. Never claim validated real data.
+    marker=arc.root/"synthetic_fixture.marker"
+    return "SYNTHETIC" if marker.is_file() else "REAL_UNVERIFIED"
+
+def report_view(report):
+    """Fail-closed read projection. Original report bytes remain immutable."""
+    if not isinstance(report,dict):raise ValueError("invalid report object")
+    r=dict(report)
+    if not all(isinstance(r.get(k),str) for k in ("slot","scheduled","cutoff")):raise ValueError("invalid report metadata")
+    r["scenario_probabilities"]={k:None for k in CLASSES}
+    r["decision"]="WAIT"
+    r["status"]="RESEARCH_ONLY" if r.get("schema_version")=="slice00.1" else "LEGACY_UNVERIFIED"
+    r["ai"]={"status":"DISABLED","text":"AI 未通過資料與數字驗證。"}
+    r["global"]={"status":"SOURCE_NOT_ADMITTED","quotes":[]}
+    return r
+
+def snapshot(arc,slot,target,with_quotes=False):
+    # Slice 0: only local archive; provider and AI deliberately disabled pending admission.
+    started=now(); cutoff=report_cutoff(slot,target)
+    if cutoff>started:raise ValueError("future cutoff prohibited")
     dest=arc.root/"reports";dest.mkdir(exist_ok=True)
-    name=target.strftime("%Y%m%dT%H%M")+"_"+slot+".json"
-    # Immutable: do not overwrite originally frozen reports.
-    if not (dest/name).exists():atomic_json(dest/name,report)
+    if slot not in ("AM","PM","ASIA","LONDON","NY","POST_1630","MANUAL"):raise ValueError("unknown report slot")
+    stamp=target.astimezone(TW).strftime("%Y%m%dT%H%M%S%f" if slot=="MANUAL" else "%Y%m%dT%H%M")
+    name=stamp+"_"+slot+"_slice00.json"
+    path=dest/name
+    if path.exists():return report_view(json.loads(path.read_text(encoding="utf-8")))
+    analysis=build(arc,cutoff.isoformat())
+    report={"schema_version":"slice00.1","data_class":archive_data_class(arc),"availability_basis":"ARCHIVE_RECEIPT_ONLY","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
+    report["completed"]=now().isoformat()
+    report["late"]=report["late"] or (now()-target).total_seconds()>60
+    # Apply the same projection on creation and read; the first and later views must agree.
+    report=report_view(report)
+    # Atomic publish without replacement, including concurrent manual callers.
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=dest,suffix=".tmp",delete=False) as fp:
+        tmp=Path(fp.name);fp.write(json.dumps(report,ensure_ascii=False,indent=2,allow_nan=False).encode("utf-8"))
+    try:
+        try:os.link(tmp,path)
+        except FileExistsError:return report_view(json.loads(path.read_text(encoding="utf-8")))
+    finally:tmp.unlink(missing_ok=True)
     return report
+def automatic_schedule_admitted(date):
+    # No verified product/session calendar yet; never infer from weekday alone.
+    return False
+
 def report_loop(arc,stop):
     while not stop.is_set():
         t=now()
-        if t.weekday()<5:
+        if automatic_schedule_admitted(t.date()):
             for name,target in schedule(t.date()):
                 age=(t-target).total_seconds()
                 if not 0<=age<60:continue
@@ -74,13 +118,14 @@ def report_loop(arc,stop):
                 with arc.conn() as c:c.execute("UPDATE slots SET status=? WHERE slot=?",(status,slot))
         stop.wait(5)
 def download_loop(arc,stop,days):
+    if not automatic_schedule_admitted(now().date()):return
     collector=Collector(arc)
     next_bootstrap=0
     while not stop.is_set():
         t=now()
         try:
             # Collection and report threads are separate; a late source never overwrites a report.
-            if t.weekday()<5:
+            if automatic_schedule_admitted(t.date()):
                 for name,target in collection_schedule(t.date()):
                     if not 0<=(t-target).total_seconds()<600:continue
                     slot="COLLECT/"+target.isoformat()+"/"+name
@@ -110,13 +155,14 @@ def serve(arc,port):
                 raw=(ROOT/"dashboard"/"local.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
             elif self.path=="/api/status":
                 out=arc.status()
+                out["data_class"]=archive_data_class(arc)
                 try:out["bootstrap_window"]=json.loads((arc.root/"bootstrap_window.json").read_text(encoding="utf-8"))
                 except (OSError,ValueError):out["bootstrap_window"]=None
                 try:out["analysis"]=json.loads((arc.root/"analysis.json").read_text(encoding="utf-8"))
                 except (OSError,ValueError):out["analysis"]=None
                 reports=[]
                 for p in sorted((arc.root/"reports").glob("*.json"),reverse=True)[:10]:
-                    try:reports.append(json.loads(p.read_text(encoding="utf-8")))
+                    try:reports.append(report_view(json.loads(p.read_text(encoding="utf-8"))))
                     except (OSError,ValueError):pass
                 out["reports"]=reports
                 out["tick_audits"]=[]
@@ -124,22 +170,40 @@ def serve(arc,port):
                     try:
                         j=json.loads(p.read_text(encoding="utf-8"));groups=j.pop("groups",[]);j["group_count"]=len(groups);j["odd_bs"]=sum(g["odd_bs"] for g in groups);out["tick_audits"].append(j)
                     except (OSError,ValueError,KeyError):pass
+                from .calendar_preview import preview
+                out["calendar_preview"]=preview(now().date())
+                out["schedule_status"]="DISABLED_CALENDAR_AND_SOURCE_NOT_ADMITTED"
                 out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
                 raw=json.dumps(out,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+            elif self.path=="/api/manual-probe":
+                from .manual_probe import latest_observation
+                raw=json.dumps(latest_observation(arc.root),ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+            elif self.path=="/api/gap-plan":
+                from .gap_planner import read_plan
+                raw=json.dumps(read_plan(arc.root),ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+            elif self.path=="/api/source-inspections":
+                from .source_probe import list_inspections
+                raw=json.dumps(list_inspections(arc.root),ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
             elif self.path=="/prototype":
                 raw=(ROOT/"dashboard"/"index.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
             else:self.send_error(404);return
             self.send_header("Content-Length",str(len(raw)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(raw)
         def log_message(self,*args):pass
-    return ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    server=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    port=server.server_address[1]
+    return server
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=["start","bootstrap","analyze","report","schedule","audit-ticks"])
     parser.add_argument("--data",default=os.environ.get("DMD_DATA_DIR",str(Path.home()/"DMD-MarketData")))
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--port",type=int,default=8765)
-    parser.add_argument("--offline",action="store_true",help="start local UI without downloads or scheduled reports")
+    parser.add_argument("--offline",action="store_true",help="compatibility flag; local-only is the default")
+    parser.add_argument("--online",action="store_true",help="reserved; admission gate is closed in Slice 0")
+    parser.add_argument("--slot",choices=["AM","PM","MANUAL"],default="MANUAL")
+    parser.add_argument("--date",type=dt.date.fromisoformat,help="explicit local date for AM/PM archive replay")
     args=parser.parse_args()
+    if args.online or args.command=="bootstrap":parser.error("SOURCE_NOT_ADMITTED: automatic collection disabled; use offline mode")
     if not 1<=args.days<=30:parser.error("--days must be 1..30")
     if args.command=="schedule":
         print(json.dumps([(n,t.isoformat()) for n,t in schedule(now().date())],ensure_ascii=False));return
@@ -148,7 +212,14 @@ def main():
     arc=Archive(root)
     if args.command=="audit-ticks":print("files audited:",audit_new(arc,max_files=60));return
     if args.command=="analyze":atomic_json(arc.root/"analysis.json",build(arc,iso()));return
-    if args.command=="report":print(json.dumps(snapshot(arc,"MANUAL",now(),not args.offline),ensure_ascii=False));return
+    if args.command=="report":
+        if args.slot=="MANUAL":
+            if args.date:parser.error("--date requires AM or PM")
+            target=now()
+        else:
+            if not args.date:parser.error("AM/PM archive replay requires explicit --date")
+            target=dict(schedule(args.date))[args.slot]
+        print(json.dumps(snapshot(arc,args.slot,target,False),ensure_ascii=False));return
     # Exclusive supervisor lease, OS releases on exit/crash. One collector at a time.
     lock=open(arc.root/"worker.lock","a+b");lock.seek(0);lock.write(b"0");lock.flush();lock.seek(0)
     try:
@@ -157,11 +228,7 @@ def main():
         else:
             import fcntl;fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except OSError:raise SystemExit("DMD worker already running; stop it before another bootstrap")
-    if args.command=="bootstrap":Collector(arc).bootstrap(args.days);atomic_json(arc.root/"analysis.json",build(arc,iso()));return
     server=serve(arc,args.port);stop=threading.Event()
-    if not args.offline:
-        threading.Thread(target=download_loop,args=(arc,stop,args.days),daemon=True).start()
-        threading.Thread(target=report_loop,args=(arc,stop),daemon=True).start()
     print("DMD local dashboard: http://127.0.0.1:"+str(args.port),flush=True)
     try:server.serve_forever()
     except KeyboardInterrupt:pass

@@ -11,9 +11,9 @@ if ($LASTEXITCODE -ne 0) {
   & $python -m pip install -r requirements-local.txt
   if ($LASTEXITCODE -ne 0) { throw "Dependency installation failed" }
 }
-& $python -m unittest discover -s tests -p test_local.py -v
+& $python -m unittest discover -s tests -p 'test_*.py' -v
 if ($LASTEXITCODE -ne 0) { throw "Offline self-tests failed; aborting" }
 $arguments = @("-m","dmd_local.app","start","--data",$DataDir,"--days","30","--port","$Port")
-if ($Offline) { $arguments += "--offline" }
+$arguments += "--offline"
 Write-Host "Open http://127.0.0.1:$Port ; Ctrl+C to stop."
 & $python @arguments

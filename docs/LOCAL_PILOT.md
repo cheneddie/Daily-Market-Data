@@ -1,3 +1,7 @@
+# SUPERSEDED OPERATIONAL INSTRUCTIONS — historical V0.3 design only
+
+Slice 0 closes all external source admission. Do not execute old online, bootstrap, broker or AI commands below; they are preserved as design history, not current operating instructions. Use README and DEVELOPMENT_PROGRESS for current safe commands. No automatic scheduled report or collection is enabled.
+
 # Local pilot V0.3 — Windows startup and acceptance
 
 This is a runnable pilot, not the completed quantitative system. The GitHub repository contains code/fixtures only. All actual market downloads happen on your PC. Source payloads and API account entitlement have NOT been tested against live services in this development environment. No real P&L, validated probabilities, or completed historical coverage is claimed.

@@ -1,0 +1,13 @@
+# DMD engineering contract
+
+Apply the user's Autonomous Evidence-Driven Engineering Protocol V2.0. Correctness > Causality > Evidence > Utility > Reliability > Simplicity > Maintainability > Performance > Scalability > Aesthetics.
+
+- Start each phase by reading current main, related branches/PRs, actual sources, README, known issues and contracts. Re-run relevant tests; don't inherit stale SHA, test or environment claims.
+- Use vertical slices with observable user tasks. Freeze problem, expected behavior, baseline, acceptance and kill criteria before implementation. Reproduce defects, write failing tests, fix root cause, regression and adversarial test. Benchmark only comparable workloads; no subjective scores.
+- Local-first modular monolith; raw archives and user secrets stay outside git. No live orders. Default offline. Exact source admission requires verified official payload, authorization, schema, units, scopes, contract/session/calendar, availability, coverage, revisions and limits; no unattended live collection before admission.
+- Fixed AM cutoff 08:10 / release 08:20; PM cutoff 14:25 / release 14:40 Asia/Taipei. Separate event, publication, receipt, availability, cutoff, generation and release clocks. No future leakage or silent revision. A observed, B documented assumptions with sensitivity, C unknown excluded from causal claims.
+- ARCHIVED is not VALIDATED. Quality gates for price, volume, OI, contract, session, timestamp, quote, sequence, coverage, freshness. Synthetic software evidence is not live research evidence. Unknown is null, not zero. Preserve raw sequence, actual contracts and revisions.
+- Research hypotheses and baselines pre-registered. Compare paired OOS, costs and tails, use WAIT, preserve alternatives, test Fabio MR/BO original vs context on identical opportunities. No fabricated actor identity, dealer inventory or probabilities; AI only summarizes traceable evidence. No auto orders.
+- Required gates G0 objective, G1 root cause, G2 code, G3 tests, G4 integration, G5 real data, G6 user task, G7 research utility, G8 adversarial review; mark NOT_RUN/BLOCKED/N/A explicitly. Separate descriptive, predictive, decision and execution utility. Remove unsupported features.
+- Main is formal branch. Develop from verified main HEAD; PR includes exact evidence, limitations and rollback. No merge without authorization. No UI, data or code progress claims without verification.
+- Slice 0 first: trusted baseline, CI, offline/source admission, fixed cutoff, regressions, local browser E2E. Slice 1 only after required gates, first trustworthy TX/MTX report from actual source to UI. See docs/KNOWN_ISSUES.md and docs/DEVELOPMENT_PROGRESS.md.

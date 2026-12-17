@@ -1,17 +1,25 @@
-# Daily Market Data | Premarket Intelligence V0.3 pilot
+# Daily Market Data | Premarket Intelligence Slice 0 trusted-baseline candidate
 
-**Status: Local runnable collection/research pilot + separate synthetic UI. No live trading or validated edge. Live-source integration not yet verified.**
+**Status: offline-only engineering baseline. All external collection, broker login, AI generation and automatic scheduling blocked until source/calendar admission. No trading edge validated.**
 
 ## Windows local pilot
 
-See [Local pilot startup and safety contract](docs/LOCAL_PILOT.md). Start with `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1 -Offline` for offline self-tests and local monitoring. Omit `-Offline` to enable the bounded first-month collection. The old UI below is synthetic and remains separate. All data and API credentials stay local.
+Run `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1` (offline by default; -Offline is equivalent). Open http://127.0.0.1:8765. No live-source admission exists; bootstrap and --online fail closed. See [Slice 0 evidence](docs/DEVELOPMENT_PROGRESS.md) and [known issues](docs/KNOWN_ISSUES.md). Existing local archives are preserved and unverified. For a historical archive replay: `.\\.venv\\Scripts\\python.exe -m dmd_local.app report --slot AM --date 2026-12-17 --data D:\\MarketData` (uses 08:10 cutoff; not a historical live forecast). PM uses 14:25.
+
+## Manual TX/MTX source evidence (offline)
+
+See [source evidence pilot](docs/SOURCE_EVIDENCE_PILOT.md). Inspect a manually downloaded CSV with `python -m dmd_local.source_probe --data D:\\MarketData --csv D:\\Downloads\\TX.csv --product TX --start YYYY-MM-DD --end YYYY-MM-DD`. Use actual selected dates. In the local dashboard click 刷新來源證據. These files are isolated from the research archive and never admit a live source.
+
+## Gap planner and optional one-shot source evidence
+
+See [Gap planner and manual probe](docs/GAP_PLANNER_AND_MANUAL_PROBE.md). Default remains offline. Run `python -m dmd_local.gap_planner --data D:\\MarketData plan --verify-hash` to inspect archive gaps without network. For an explicitly operator-approved single public CSV GET after reviewing provider terms, use `python -m dmd_local.manual_probe --data D:\\MarketData --acknowledge-public-data-terms` (one attempt per 24h; no automatic requests or admission). Dashboard buttons read existing evidence only.
 
 ## Open the dashboard
 
 Windows PowerShell:
 
 ```powershell
-git clone --branch premarket-v1 https://github.com/cheneddie/Daily-Market-Data.git
+git clone --branch development/slice-00-trusted-baseline https://github.com/cheneddie/Daily-Market-Data.git
 cd Daily-Market-Data
 Start-Process .\dashboard\index.html
 ```

@@ -48,6 +48,17 @@ def tick_url(kind,d):
     stem=d.strftime("%Y_%m_%d")
     return BASE+"/file/taifex/Dailydownload/"+("DailydownloadCSV/Daily_" if kind=="fut_tick" else "OptionsDailydownloadCSV/OptionsDaily_")+stem+".zip"
 
+def sha_file(path):
+    sha=hashlib.sha256()
+    with Path(path).open("rb") as fp:
+        for chunk in iter(lambda:fp.read(1024*1024),b""):sha.update(chunk)
+    return sha.hexdigest()
+def archive_path(root,relative):
+    root=Path(root).resolve()
+    p=(root/relative).resolve()
+    if root/"raw" not in p.parents:raise ValueError("archive path escapes raw directory")
+    return p
+
 class Archive:
     def __init__(self,root):
         self.root=Path(root).resolve();self.root.mkdir(parents=True,exist_ok=True)
@@ -67,19 +78,31 @@ class Archive:
     def existing(self,s,k):
         with self.conn() as c:
             for r in c.execute("SELECT * FROM files WHERE source=? AND scope=? AND status='ARCHIVED' ORDER BY id DESC",(s,k)):
-                if (self.root/r["path"]).is_file(): return dict(r)
+                try:
+                    p=archive_path(self.root,r["path"])
+                    if p.is_file() and p.stat().st_size==r["bytes"]:return dict(r)
+                except (OSError,ValueError):pass
     def register(self,s,k,tmp,rows):
-        sha=hashlib.sha256()
-        with open(tmp,"rb") as fp:
-            for chunk in iter(lambda:fp.read(1024*1024),b""):sha.update(chunk)
-        digest=sha.hexdigest();dest=self.root/"raw"/s/(digest+Path(tmp).suffix);dest.parent.mkdir(parents=True,exist_ok=True);size=Path(tmp).stat().st_size
-        if dest.exists():Path(tmp).unlink()
-        else:os.replace(tmp,dest)
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}",s):raise ValueError("invalid archive source")
+        tmp=Path(tmp);digest=sha_file(tmp)
+        dest=archive_path(self.root,Path("raw")/s/(digest+tmp.suffix))
+        dest.parent.mkdir(parents=True,exist_ok=True);size=tmp.stat().st_size
+        # No overwrite even if destination is corrupt. Preserve evidence for repair.
+        try:os.link(tmp,dest)
+        except FileExistsError:
+            if dest.stat().st_size!=size or sha_file(dest)!=digest:
+                raise ValueError("content-addressed destination integrity mismatch")
+        tmp.unlink()
         with self.conn() as c:c.execute("INSERT OR IGNORE INTO files(source,scope,sha,path,bytes,received,rows,status) VALUES(?,?,?,?,?,?,?,'ARCHIVED')",(s,k,digest,str(dest.relative_to(self.root)),size,iso(),rows))
         self.log(s,k,"ARCHIVED",f"{size} bytes; schema/transport only; market QA pending")
     def status(self):
-        with self.conn() as c:return {"files":[dict(r) for r in c.execute("SELECT * FROM files ORDER BY id DESC LIMIT 500")],"jobs":[dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 200")],"slots":[dict(r) for r in c.execute("SELECT * FROM slots ORDER BY started DESC LIMIT 50")],"blocks":[dict(r) for r in c.execute("SELECT * FROM blocks")]}
+        with self.conn() as c:return {"coverage":{r["source"]:{"scopes":r["scopes"],"versions":r["versions"]} for r in c.execute("SELECT source,count(DISTINCT scope) AS scopes,count(*) AS versions FROM files WHERE status='ARCHIVED' GROUP BY source")},"files":[dict(r) for r in c.execute("SELECT * FROM files ORDER BY id DESC LIMIT 500")],"jobs":[dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 200")],"slots":[dict(r) for r in c.execute("SELECT * FROM slots ORDER BY started DESC LIMIT 50")],"blocks":[dict(r) for r in c.execute("SELECT * FROM blocks")]}
 class BudgetError(Exception): pass
+# Exact admitted endpoint/method pairs only. Empty until Slice 1 evidence review.
+ADMITTED_ENDPOINTS=frozenset()
+def require_admission(method,url):
+    if (method.upper(),url) not in ADMITTED_ENDPOINTS:
+        raise PermissionError("SOURCE_NOT_ADMITTED: external download disabled pending source evidence")
 class Collector:
     def __init__(self,arc,delay=10,session=None):
         self.a=arc; self.delay=max(10,delay);self.http=session or requests.Session()
@@ -96,17 +119,29 @@ class Collector:
             if last and t-last<self.delay:time.sleep(self.delay-(t-last))
             c.execute("INSERT INTO requests(host,epoch) VALUES(?,?)",(host,time.time()))
             return c.execute("SELECT last_insert_rowid()").fetchone()[0]
-    def request(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000):
+    def request_to_file(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000,*,suffix=".part"):
+        require_admission(method,url)
+        return self._transport_to_file(url,method,params,data,referer,limit,suffix=suffix)
+    def _transport_to_file(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000,*,suffix=".part",observation=None):
+        """Internal transport; caller must establish admission or bounded manual probe authority."""
+        from .streaming import spool,CHUNK
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
         import shutil
         disk=shutil.disk_usage(self.a.root)
         if disk.free<max(2_000_000_000,disk.total*.10):raise BudgetError("local disk below safety watermark")
         rid=self.reserve(host);n=0
+        def count(size):
+            nonlocal n
+            n=size
         try:
             headers={"User-Agent":"DMD-local-research/0.3 (single-worker; low-rate)"}
             if referer:headers["Referer"]=referer
             with self.http.request(method,url,params=params,data=data,headers=headers,timeout=(5,12) if host=="api.twelvedata.com" else (15,90),stream=True,allow_redirects=False) as r:
+                if observation is not None:
+                    observation["status_code"]=r.status_code
+                    observation["headers_received_at"]=iso()
+                    observation["headers"]={k:r.headers.get(k) for k in ("Date","Content-Type","Content-Length","Content-Encoding","Last-Modified","ETag","Retry-After") if r.headers.get(k) is not None}
                 if r.status_code in (403,429):
                     until=time.time()+ (86400*365 if r.status_code==403 else 1800)
                     if r.status_code==429:
@@ -119,14 +154,17 @@ class Collector:
                     with self.a.conn() as c:c.execute("INSERT OR REPLACE INTO blocks VALUES(?,?,?)",(host,until,str(r.status_code)))
                     raise BudgetError("HTTP "+str(r.status_code)+"; stop this source")
                 if r.status_code!=200:raise ValueError("HTTP "+str(r.status_code))
-                chunks=[]
-                for chunk in r.iter_content(1024*1024):
-                    n+=len(chunk)
-                    if n>limit:raise ValueError("response size cap exceeded")
-                    chunks.append(chunk)
-                return b"".join(chunks)
+                path,size,digest=spool(r.iter_content(CHUNK),self.a.root,limit,on_bytes=count,deadline=time.monotonic()+300,suffix=suffix)
+                if observation is not None:observation.update({"body_received_at":iso(),"bytes":size,"sha256":digest})
+                return path
         finally:
+            if observation is not None:observation["delivered_bytes"]=n
             with self.a.conn() as c:c.execute("UPDATE requests SET bytes=? WHERE rowid=?",(n,rid))
+    def request(self,url,method="GET",params=None,data=None,referer=None,limit=20_000_000):
+        # Small structured response compatibility; large tick files use request_to_file.
+        path=self.request_to_file(url,method,params,data,referer,min(limit,20_000_000))
+        try:return path.read_bytes()
+        finally:path.unlink(missing_ok=True)
     def collect(self,s,k,fetch,kind="csv",refresh=False):
         if not refresh and self.a.existing(s,k):return
         if refresh:
@@ -139,9 +177,13 @@ class Collector:
         temp=None
         try:
             raw=fetch()
-            if not raw:raise ValueError("empty response")
+            if isinstance(raw,Path):
+                temp=raw
+                if kind!="zip":raise ValueError("file transport reserved for ZIP")
+                if not temp.stat().st_size:raise ValueError("empty response")
+            elif not raw:raise ValueError("empty response")
             if kind=="zip":
-                with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                with zipfile.ZipFile(temp if temp else io.BytesIO(raw)) as z:
                     members=[i for i in z.infolist() if not i.is_dir()]
                     if not members or sum(i.file_size for i in members)>4_000_000_000:raise ValueError("ZIP expanded size cap")
                     if any(not i.filename.lower().endswith((".csv",".rpt")) for i in members):raise ValueError("unexpected ZIP member")
@@ -156,9 +198,10 @@ class Collector:
             else:
                 j=json.loads(raw);rows=len(j.get("data",[])) if isinstance(j,dict) else len(j)
                 if not rows:raise ValueError("no JSON records")
-            import tempfile
-            with tempfile.NamedTemporaryFile(dir=self.a.root,suffix="."+kind,delete=False) as fp:
-                temp=Path(fp.name);fp.write(raw)
+            if temp is None:
+                import tempfile
+                with tempfile.NamedTemporaryFile(dir=self.a.root,suffix="."+kind,delete=False) as fp:
+                    temp=Path(fp.name);fp.write(raw)
             self.a.register(s,k,temp,rows)
         except BudgetError as e:self.a.log(s,k,"DEFERRED",str(e));raise
         except Exception as e:
@@ -210,7 +253,7 @@ class Collector:
         for d in sorted(set(x for ds in lists.values() for x in ds),reverse=True):
             for s,dates in lists.items():
                 if d not in dates:continue
-                try:self.collect(s,str(d),lambda d=d,s=s:self.request(tick_url(s,d),referer=BASE+PAGES[s]),"zip")
+                try:self.collect(s,str(d),lambda d=d,s=s:self.request_to_file(tick_url(s,d),referer=BASE+PAGES[s],suffix=".zip"),"zip")
                 except BudgetError:return
     def index(self,start,end):
         d=start.replace(day=1)
