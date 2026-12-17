@@ -209,22 +209,27 @@ class Collector:
             except BudgetError:return
             d=(d.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
     def bootstrap(self,days=30):
-        end=now().date()-dt.timedelta(days=1);start=end-dt.timedelta(days=days-1)
+        plan=self.a.root/"bootstrap_window.json"
+        if plan.exists():
+            j=json.loads(plan.read_text(encoding="utf-8"));start=dt.date.fromisoformat(j["start"]);end=dt.date.fromisoformat(j["end"])
+        else:
+            end=now().date()-dt.timedelta(days=1);start=end-dt.timedelta(days=days-1)
+            plan.write_text(json.dumps({"start":str(start),"end":str(end)}),encoding="utf-8")
         self.ranges(start,end)
         self.index(start,end)
         self.stocks(start,end)
         self.ticks(start,end)
-    def stocks(self,start,end):
+    def stocks(self,start,end,refresh=False):
         for symbol in ("2330","2454","2317","2308","2382"):
             d=start.replace(day=1)
             while d<=end:
                 k=symbol+"/"+d.strftime("%Y-%m")
-                try:self.collect("twse_stock",k,lambda d=d,symbol=symbol:self.request("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY",params={"date":d.strftime("%Y%m%d"),"stockNo":symbol,"response":"json"}),kind="json")
+                try:self.collect("twse_stock",k,lambda d=d,symbol=symbol:self.request("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY",params={"date":d.strftime("%Y%m%d"),"stockNo":symbol,"response":"json"}),kind="json",refresh=refresh and d.month==end.month and d.year==end.year)
                 except BudgetError:return
                 d=(d.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
     def daily_refresh(self,slot):
         d=now().date()
         if slot=="AH_FLOW":self.ranges(d,d,refresh=True,only={"inst_fut_ah","inst_opt_ah"})
         elif slot=="DAY_FLOW":self.ranges(d,d,refresh=True,only={"inst_fut_day","inst_opt_day"})
-        elif slot=="POST_1630":self.ranges(d,d,refresh=True);self.index(d,d)
+        elif slot=="POST_1630":self.ranges(d,d,refresh=True);self.index(d,d);self.stocks(d,d,refresh=True)
         elif slot=="TICK_RELEASE":self.ticks(d,d)
