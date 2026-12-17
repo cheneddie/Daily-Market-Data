@@ -30,3 +30,9 @@ with patch("dmd_local.gap_planner.now",return_value=at):
     import_listing(a,"fut_tick",page)
     save_plan(a,plan(a,"2026-12-16","2026-12-17",True,at))
 page.unlink()
+
+from dmd_local.manual_probe import run as probe_run
+from tests.test_manual_probe import fake
+from unittest.mock import Mock
+with patch("shutil.disk_usage",return_value=Mock(free=100_000_000_000,total=200_000_000_000)):
+    probe_run(a,True,fake())
