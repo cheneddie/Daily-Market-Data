@@ -60,7 +60,7 @@ def inspect(raw,product,start,end):
             errors.append({"line":line,"reason":"PRODUCT_DATE_SESSION_SCOPE"});continue
         if re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])/20\d{2}(0[1-9]|1[0-2])",m):
             excluded.append({"line":line,"reason":"CALENDAR_SPREAD"});continue
-        if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])(?:W[1-5])?",m) or (p=="TX" and "W" in m):
+        if not re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])(?:W[1245])?",m) or (p=="TX" and "W" in m):
             errors.append({"line":line,"reason":"CONTRACT_FORMAT"});continue
         key=(d,p,m,s)
         if key in keys:
