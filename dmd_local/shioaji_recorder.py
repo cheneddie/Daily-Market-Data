@@ -6,6 +6,7 @@ from pathlib import Path
 from .collector import Archive,iso,now
 
 def run(root,codes,simulation=True):
+    raise PermissionError("SOURCE_NOT_ADMITTED: Shioaji recorder blocked pending broker and QA validation")
     import shioaji as sj
     root=Path(root).resolve()
     repo=Path(__file__).resolve().parents[1]
