@@ -19,20 +19,23 @@ def parse_listing(raw,source):
     # Match the visible publication table, not navigation dates or unrelated forms.
     class TableRows(HTMLParser):
         def __init__(self):
-            super().__init__();self.rows=[];self.row=None;self.cell=None
+            super().__init__();self.rows=[];self.row=None;self.cell=None;self.title="";self.in_title=False
         def handle_starttag(self,t,attrs):
+            if t=="title":self.in_title=True
             if t=="tr":self.row=[];self.cell=None
             if self.row is not None and t in ("td","th"):self.cell=["",0]
             if self.cell is not None and t in ("input","button","a"):self.cell[1]+=1
         def handle_data(self,s):
+            if self.in_title:self.title+=s
             if self.cell is not None:self.cell[0]+=s
         def handle_endtag(self,t):
+            if t=="title":self.in_title=False
             if t in ("td","th") and self.cell is not None:
                 if self.row is not None:self.row.append(("".join(self.cell[0].split()),self.cell[1]))
                 self.cell=None
             if t=="tr" and self.row is not None:self.rows.append(self.row);self.row=None;self.cell=None
-    if TITLE[source] not in html:raise ValueError("publication page title missing")
     p=TableRows();p.feed(html);p.close()
+    if TITLE[source] not in "".join(p.title.split()):raise ValueError("publication page title missing or wrong family")
     # Header requires date and both file-format columns. Fail closed on changed schema.
     header=None;out={}
     for row in p.rows:
