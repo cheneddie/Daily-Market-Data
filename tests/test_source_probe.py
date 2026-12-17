@@ -1,7 +1,7 @@
 import tempfile,unittest,json
 from pathlib import Path
 from unittest.mock import patch
-from dmd_local.source_probe import inspect,ingest
+from dmd_local.source_probe import inspect,ingest,list_inspections
 
 HEADER="日期,契約代號,到期月份(週別),交易時段,開盤價,最高價,最低價,最後成交價,合計成交量,一般交易時段成交量,盤後交易時段成交量,未沖銷契約數\n"
 def raw(*rows):return (HEADER+"\n".join(rows)+"\n").encode("cp950")
@@ -50,4 +50,14 @@ class Probe(unittest.TestCase):
             self.assertEqual(len(list((dest/"source_inspection/reports").glob("*.json"))),2)
             self.assertFalse((dest/"manifest.sqlite").exists())
             self.assertIsNone(a["original_received_at"])
+    def test_inspection_recomputes_and_detects_raw_mutation(self):
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/"source.csv";p.write_bytes(raw("2026/08/10,MTX,202608,一般,100,110,90,105,150,100,50,500"))
+            dest=Path(root)/"data";r=ingest(dest,p,"MTX","2026-08-10","2026-08-11")
+            stored=next((dest/"source_inspection/reports").glob("*.json"))
+            fake=json.loads(stored.read_text(encoding="utf-8"));fake["rows"][0]["close"]=99999
+            stored.write_text(json.dumps(fake),encoding="utf-8")
+            self.assertEqual(list_inspections(dest)[0]["rows_preview"][0]["close"],105)
+            (dest/"source_inspection/raw"/(r["sha256"]+".csv")).write_bytes(b"tampered")
+            self.assertEqual(list_inspections(dest)[0]["status"],"INTEGRITY_OR_SCHEMA_ERROR")
 if __name__=="__main__":unittest.main()
