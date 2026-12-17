@@ -2,7 +2,7 @@ import tempfile,unittest
 from pathlib import Path
 from unittest.mock import MagicMock,Mock,patch
 from dmd_local.collector import Archive,Collector,BudgetError
-from dmd_local.manual_probe import URL,run
+from dmd_local.manual_probe import URL,run,latest_observation
 def fake(status=200,body=None,headers=None):
     http=MagicMock();r=Mock();r.status_code=status
     r.headers=headers or {"Content-Type":"text/csv"}
@@ -28,6 +28,9 @@ class ManualProbe(unittest.TestCase):
             args,kwargs=http.request.call_args
             self.assertEqual(args,("GET",URL));self.assertFalse(kwargs["allow_redirects"])
             self.assertEqual(a.status()["files"],[])
+            self.assertEqual(latest_observation(a.root)["inspection"]["tx_mtx_rows"],1)
+            (a.root/"manual_probe/raw"/(x["sha256"]+".csv")).write_bytes(b"tampered")
+            self.assertEqual(latest_observation(a.root)["status"],"INTEGRITY_OR_SCHEMA_ERROR")
     def test_429_observed_and_persistently_blocked(self):
         with tempfile.TemporaryDirectory() as d:
             a=Archive(d);http=fake(429,headers={"Retry-After":"3600"})
