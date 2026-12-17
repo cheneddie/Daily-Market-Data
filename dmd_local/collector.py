@@ -48,6 +48,17 @@ def tick_url(kind,d):
     stem=d.strftime("%Y_%m_%d")
     return BASE+"/file/taifex/Dailydownload/"+("DailydownloadCSV/Daily_" if kind=="fut_tick" else "OptionsDailydownloadCSV/OptionsDaily_")+stem+".zip"
 
+def sha_file(path):
+    sha=hashlib.sha256()
+    with Path(path).open("rb") as fp:
+        for chunk in iter(lambda:fp.read(1024*1024),b""):sha.update(chunk)
+    return sha.hexdigest()
+def archive_path(root,relative):
+    root=Path(root).resolve()
+    p=(root/relative).resolve()
+    if root/"raw" not in p.parents:raise ValueError("archive path escapes raw directory")
+    return p
+
 class Archive:
     def __init__(self,root):
         self.root=Path(root).resolve();self.root.mkdir(parents=True,exist_ok=True)
@@ -67,14 +78,21 @@ class Archive:
     def existing(self,s,k):
         with self.conn() as c:
             for r in c.execute("SELECT * FROM files WHERE source=? AND scope=? AND status='ARCHIVED' ORDER BY id DESC",(s,k)):
-                if (self.root/r["path"]).is_file(): return dict(r)
+                try:
+                    p=archive_path(self.root,r["path"])
+                    if p.is_file() and p.stat().st_size==r["bytes"]:return dict(r)
+                except (OSError,ValueError):pass
     def register(self,s,k,tmp,rows):
-        sha=hashlib.sha256()
-        with open(tmp,"rb") as fp:
-            for chunk in iter(lambda:fp.read(1024*1024),b""):sha.update(chunk)
-        digest=sha.hexdigest();dest=self.root/"raw"/s/(digest+Path(tmp).suffix);dest.parent.mkdir(parents=True,exist_ok=True);size=Path(tmp).stat().st_size
-        if dest.exists():Path(tmp).unlink()
-        else:os.replace(tmp,dest)
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}",s):raise ValueError("invalid archive source")
+        tmp=Path(tmp);digest=sha_file(tmp)
+        dest=archive_path(self.root,Path("raw")/s/(digest+tmp.suffix))
+        dest.parent.mkdir(parents=True,exist_ok=True);size=tmp.stat().st_size
+        # No overwrite even if destination is corrupt. Preserve evidence for repair.
+        try:os.link(tmp,dest)
+        except FileExistsError:
+            if dest.stat().st_size!=size or sha_file(dest)!=digest:
+                raise ValueError("content-addressed destination integrity mismatch")
+        tmp.unlink()
         with self.conn() as c:c.execute("INSERT OR IGNORE INTO files(source,scope,sha,path,bytes,received,rows,status) VALUES(?,?,?,?,?,?,?,'ARCHIVED')",(s,k,digest,str(dest.relative_to(self.root)),size,iso(),rows))
         self.log(s,k,"ARCHIVED",f"{size} bytes; schema/transport only; market QA pending")
     def status(self):
