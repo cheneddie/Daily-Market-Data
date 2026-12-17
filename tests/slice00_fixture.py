@@ -36,3 +36,6 @@ from tests.test_manual_probe import fake
 from unittest.mock import Mock
 with patch("shutil.disk_usage",return_value=Mock(free=100_000_000_000,total=200_000_000_000)):
     probe_run(a,True,fake())
+from tests.test_canonical_evidence import obs,body
+obs(a.root,"canonical-fixture-a",10,body())
+obs(a.root,"canonical-fixture-b",11,body(106))
