@@ -170,6 +170,8 @@ def serve(arc,port):
                     try:
                         j=json.loads(p.read_text(encoding="utf-8"));groups=j.pop("groups",[]);j["group_count"]=len(groups);j["odd_bs"]=sum(g["odd_bs"] for g in groups);out["tick_audits"].append(j)
                     except (OSError,ValueError,KeyError):pass
+                from .calendar_preview import preview
+                out["calendar_preview"]=preview(now().date())
                 out["schedule_status"]="DISABLED_CALENDAR_AND_SOURCE_NOT_ADMITTED"
                 out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
                 raw=json.dumps(out,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
