@@ -20,9 +20,20 @@ def pick(r,*names):
     for k in names:
         if k in r:return r[k]
     return None
+def eligible_received(received,cutoff):
+    try:
+        a=dt.datetime.fromisoformat(received); b=dt.datetime.fromisoformat(cutoff)
+        return a.utcoffset() is not None and b.utcoffset() is not None and a<=b
+    except (ValueError,TypeError):return False
+
+def archive_rows(arc,source,cutoff):
+    with arc.conn() as conn:
+        rows=conn.execute("SELECT * FROM files WHERE source=? AND status='ARCHIVED' ORDER BY id",(source,)).fetchall()
+    return sorted((r for r in rows if eligible_received(r["received"],cutoff)),key=lambda r:(dt.datetime.fromisoformat(r["received"]),r["id"]))
+
 def records(arc,source,cutoff):
     # Prefer latest RECEIVED archive version as-of report cutoff; dedup by exact key downstream.
-    with arc.conn() as c:rows=c.execute("SELECT * FROM files WHERE source=? AND received<=? ORDER BY id",(source,cutoff)).fetchall()
+    rows=archive_rows(arc,source,cutoff)
     for x in rows:
         try:
             yield dict(x),csv_rows((arc.root/x["path"]).read_bytes())[1]
@@ -104,7 +115,7 @@ def option_snapshot(arc,cutoff):
     return out
 def stock_comparison(arc,cutoff,index):
     by=defaultdict(dict)
-    with arc.conn() as c:files=c.execute("SELECT * FROM files WHERE source='twse_stock' AND received<=? ORDER BY id",(cutoff,)).fetchall()
+    files=archive_rows(arc,"twse_stock",cutoff)
     for f in files:
         try:
             j=json.loads((arc.root/f["path"]).read_bytes());symbol=f["scope"].split("/")[0];fields=j["fields"];di=next(i for i,k in enumerate(fields) if "日期" in k);ci=fields.index("收盤價")
@@ -126,7 +137,7 @@ def stock_comparison(arc,cutoff,index):
 def build(arc,cutoff):
     b=futures(arc,cutoff)
     index={}
-    with arc.conn() as c:files=c.execute("SELECT * FROM files WHERE source='twse_index' AND received<=? ORDER BY id",(cutoff,)).fetchall()
+    files=archive_rows(arc,"twse_index",cutoff)
     for f in files:
         try:
             j=json.loads((arc.root/f["path"]).read_bytes());fields=j["fields"];ix=next(i for i,k in enumerate(fields) if "發行量加權股價指數" in k);di=next(i for i,k in enumerate(fields) if "日期" in k)
