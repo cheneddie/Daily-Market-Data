@@ -1,0 +1,16 @@
+"""Synthetic end-to-end fixture only; never run against the user's archive."""
+import sys,datetime as dt
+from pathlib import Path
+from unittest.mock import patch
+from dmd_local.collector import Archive,Collector,TW
+from dmd_local.app import snapshot,atomic_json
+from dmd_local.research import build
+a=Archive(Path(sys.argv[1]));c=Collector(a)
+for i,m in [(9,"202612"),(11,"202701")]:
+    raw=f"日期,契約代號,到期月份(週別),交易時段,開盤價,最高價,最低價,最後成交價\n2026/12/16,TX,{m},一般,37000,37100,36900,37050\n".encode("cp950")
+    c.collect("fut_daily",m,lambda:raw)
+    with a.conn() as db:db.execute("UPDATE files SET received=? WHERE scope=?",(f"2026-12-17T08:{i:02d}:00+08:00",m))
+with patch("dmd_local.app.now",return_value=dt.datetime(2026,12,17,15,0,tzinfo=TW)):
+    snapshot(a,"AM",dt.datetime(2026,12,17,8,20,tzinfo=TW))
+    snapshot(a,"PM",dt.datetime(2026,12,17,14,40,tzinfo=TW))
+atomic_json(a.root/"analysis.json",build(a,"2026-12-17T15:00:00+08:00"))
