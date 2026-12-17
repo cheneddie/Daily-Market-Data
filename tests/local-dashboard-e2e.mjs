@@ -46,6 +46,15 @@ try{
  await page.waitForFunction(()=>document.querySelector('#probe-status').textContent.includes('BODY_ARCHIVED_UNVERIFIED'));
  assert.match(await page.locator('#probe-status').innerText(),/未准入/);
  assert.match(await page.locator('#probe-status').innerText(),/FORMAT_INSPECTION_ONLY/);
+ await page.locator('#canon-start').fill('2026-12-16');
+ await page.locator('#canon-end').fill('2026-12-16');
+ await page.locator('#canon-cutoff').fill('2026-12-17T08:10:00+08:00');
+ await page.locator('#canon-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('#canon-status').textContent.includes('202612W4'));
+ assert.match(await page.locator('#canon-status').innerText(),/未准入／不可預測/);
+ assert.equal(await page.locator('#canon-status table').nth(1).locator('tbody tr').count(),2);
+ assert.equal(await page.locator('#canon-status table').nth(1).locator('tbody tr').first().locator('td').nth(8).innerText(),'105');
+ assert.equal((await fetch(base+'/api/canonical-evidence?start=invalid')).status,400);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await page.screenshot({path:'dashboard-local-synthetic.png',fullPage:true});
  console.log('Local browser E2E PASS (synthetic archive, fixed cutoff, frozen report switching, latest data isolation, null forecasts, no external browser requests)');
