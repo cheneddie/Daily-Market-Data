@@ -101,10 +101,14 @@ def download_loop(arc,stop,days):
 def serve(arc,port):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.headers.get("Host","") not in (f"127.0.0.1:{port}",f"localhost:{port}"):
+                self.send_error(403);return
             if self.path=="/":
                 raw=(ROOT/"dashboard"/"local.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
             elif self.path=="/api/status":
                 out=arc.status()
+                try:out["bootstrap_window"]=json.loads((arc.root/"bootstrap_window.json").read_text(encoding="utf-8"))
+                except (OSError,ValueError):out["bootstrap_window"]=None
                 try:out["analysis"]=json.loads((arc.root/"analysis.json").read_text(encoding="utf-8"))
                 except (OSError,ValueError):out["analysis"]=None
                 reports=[]
