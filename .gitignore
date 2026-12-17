@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+/data/
+/raw/
+/canonical/
+/features/
+/reports/
+/private/
+*.parquet
+*.sqlite*
+*.duckdb*
+*.zip
+*.log
+.venv/
+__pycache__/
