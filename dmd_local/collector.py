@@ -99,6 +99,9 @@ class Collector:
     def request(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000):
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
+        import shutil
+        disk=shutil.disk_usage(self.a.root)
+        if disk.free<max(2_000_000_000,disk.total*.10):raise BudgetError("local disk below safety watermark")
         rid=self.reserve(host);n=0
         try:
             headers={"User-Agent":"DMD-local-research/0.3 (single-worker; low-rate)"}
@@ -171,9 +174,17 @@ class Collector:
             if only and s not in only:continue
             try:self.collect(s,k,lambda stem=stem,s=s:post(stem+"Down",stem+"View",{**args,**({"commodityId":""} if s.startswith("inst_") else {})}),refresh=refresh)
             except BudgetError:return
-        for s,path,ref in [("fut_daily","futDataDown","futDailyMarketView"),("opt_daily","dlOptDataDown","optDailyMarketView")]:
+        for s,path,ref,commodity,sub in [
+            ("fut_daily","futDataDown","futDailyMarketView","TX",""),
+            ("fut_daily","futDataDown","futDailyMarketView","MTX",""),
+            ("fut_daily","futDataDown","futDailyMarketView","TMF",""),
+            ("fut_daily","futDataDown","futDailyMarketView","STF","CDF"),
+            ("fut_daily","futDataDown","futDailyMarketView","STF","DVF"),
+            ("fut_daily","futDataDown","futDailyMarketView","STF","DHF"),
+            ("opt_daily","dlOptDataDown","optDailyMarketView","TXO","")]:
             if only and s not in only:continue
-            try:self.collect(s,k,lambda path=path,ref=ref:post(path,ref,{**args,"down_type":"1","commodity_id":"","commodity_id2":""}),refresh=refresh)
+            scope=k+"/"+(sub or commodity)
+            try:self.collect(s,scope,lambda path=path,ref=ref,commodity=commodity,sub=sub:post(path,ref,{**args,"down_type":"1","commodity_id":commodity,"commodity_id2":sub}),refresh=refresh)
             except BudgetError:return
     def ticks(self,start,end):
         lists={}
