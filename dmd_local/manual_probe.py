@@ -64,6 +64,25 @@ def run(arc,ack=False,http=None):
         obs["finished_at"]=iso()
         write_once(dest/"observations"/(stamp+".json"),json.dumps(obs,ensure_ascii=False,allow_nan=False,indent=2).encode())
     return obs
+def latest_observation(root):
+    dest=Path(root)/"manual_probe"
+    paths=sorted((dest/"observations").glob("*.json"),reverse=True)
+    if not paths:return None
+    try:
+        if paths[0].stat().st_size>1_000_000:raise ValueError("metadata too large")
+        r=json.loads(paths[0].read_text(encoding="utf-8"))
+        if r["source_url"]!=URL or r["schema"]!="manual-probe.v1":raise ValueError("unknown evidence")
+        out={k:r.get(k) for k in ("status","started_at","headers_received_at","body_received_at","finished_at","status_code","headers","sha256","bytes","error_type")}
+        out.update({"source_url":URL,"source_admitted":False,"available_for_forecast":False})
+        if r["status"]=="BODY_ARCHIVED_UNVERIFIED":
+            digest=r["sha256"]
+            if not re.fullmatch(r"[a-f0-9]{64}",digest):raise ValueError("invalid hash")
+            with (dest/"raw"/(digest+".csv")).open("rb") as fp:raw=fp.read(CAP+1)
+            if len(raw)>CAP or len(raw)!=r["bytes"] or hashlib.sha256(raw).hexdigest()!=digest:raise ValueError("body integrity failure")
+            out["inspection"]=describe(raw)
+        return out
+    except (OSError,ValueError,KeyError,TypeError):
+        return {"status":"INTEGRITY_OR_SCHEMA_ERROR","source_admitted":False,"available_for_forecast":False}
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--data",required=True)
     p.add_argument("--acknowledge-public-data-terms",action="store_true",help="one explicit request, after operator reviews source terms")
