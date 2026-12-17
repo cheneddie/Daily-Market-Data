@@ -49,10 +49,9 @@ class TestLocal(unittest.TestCase):
             c.collect("fut_daily","fixture",lambda:raw)
             r=build(a,iso());self.assertEqual(r["futures_rows"],1)
             server=serve(a,0);port=server.server_address[1]
-            # Host guard intentionally bound to configured port; use a controlled Host in fixture.
             worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
             try:
-                req=urllib.request.Request(f"http://127.0.0.1:{port}/api/status",headers={"Host":"127.0.0.1:0"})
+                req=urllib.request.Request(f"http://127.0.0.1:{port}/api/status",headers={"Host":f"127.0.0.1:{port}"})
                 with urllib.request.urlopen(req) as resp:out=json.loads(resp.read())
                 self.assertEqual(len(out["files"]),1)
             finally:server.shutdown();server.server_close();worker.join()
