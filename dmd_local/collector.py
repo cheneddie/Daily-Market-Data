@@ -120,8 +120,11 @@ class Collector:
             c.execute("INSERT INTO requests(host,epoch) VALUES(?,?)",(host,time.time()))
             return c.execute("SELECT last_insert_rowid()").fetchone()[0]
     def request_to_file(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000,*,suffix=".part"):
-        from .streaming import spool,CHUNK
         require_admission(method,url)
+        return self._transport_to_file(url,method,params,data,referer,limit,suffix=suffix)
+    def _transport_to_file(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000,*,suffix=".part",observation=None):
+        """Internal transport; caller must establish admission or bounded manual probe authority."""
+        from .streaming import spool,CHUNK
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
         import shutil
@@ -135,6 +138,10 @@ class Collector:
             headers={"User-Agent":"DMD-local-research/0.3 (single-worker; low-rate)"}
             if referer:headers["Referer"]=referer
             with self.http.request(method,url,params=params,data=data,headers=headers,timeout=(5,12) if host=="api.twelvedata.com" else (15,90),stream=True,allow_redirects=False) as r:
+                if observation is not None:
+                    observation["status_code"]=r.status_code
+                    observation["headers_received_at"]=iso()
+                    observation["headers"]={k:r.headers.get(k) for k in ("Date","Content-Type","Content-Length","Content-Encoding","Last-Modified","ETag","Retry-After") if r.headers.get(k) is not None}
                 if r.status_code in (403,429):
                     until=time.time()+ (86400*365 if r.status_code==403 else 1800)
                     if r.status_code==429:
@@ -147,8 +154,11 @@ class Collector:
                     with self.a.conn() as c:c.execute("INSERT OR REPLACE INTO blocks VALUES(?,?,?)",(host,until,str(r.status_code)))
                     raise BudgetError("HTTP "+str(r.status_code)+"; stop this source")
                 if r.status_code!=200:raise ValueError("HTTP "+str(r.status_code))
-                return spool(r.iter_content(CHUNK),self.a.root,limit,on_bytes=count,deadline=time.monotonic()+300,suffix=suffix)[0]
+                path,size,digest=spool(r.iter_content(CHUNK),self.a.root,limit,on_bytes=count,deadline=time.monotonic()+300,suffix=suffix)
+                if observation is not None:observation.update({"body_received_at":iso(),"bytes":size,"sha256":digest})
+                return path
         finally:
+            if observation is not None:observation["delivered_bytes"]=n
             with self.a.conn() as c:c.execute("UPDATE requests SET bytes=? WHERE rowid=?",(n,rid))
     def request(self,url,method="GET",params=None,data=None,referer=None,limit=20_000_000):
         # Small structured response compatibility; large tick files use request_to_file.
