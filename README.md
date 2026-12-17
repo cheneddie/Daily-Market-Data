@@ -14,12 +14,16 @@ See [source evidence pilot](docs/SOURCE_EVIDENCE_PILOT.md). Inspect a manually d
 
 See [Gap planner and manual probe](docs/GAP_PLANNER_AND_MANUAL_PROBE.md). Default remains offline. Run `python -m dmd_local.gap_planner --data D:\\MarketData plan --verify-hash` to inspect archive gaps without network. For an explicitly operator-approved single public CSV GET after reviewing provider terms, use `python -m dmd_local.manual_probe --data D:\\MarketData --acknowledge-public-data-terms` (one attempt per 24h; no automatic requests or admission). Dashboard buttons read existing evidence only.
 
+## Canonical TX/MTX evidence (offline)
+
+After the optional one-shot probe, run `.\.venv\Scripts\python.exe -m dmd_local.canonical_evidence --data D:\MarketData --start 2026-12-16 --end 2026-12-16` with actual dates. Optional `--cutoff` takes a timezone-aware ISO timestamp. Dashboard 檢查標準化證據 can inspect a date range and cutoff without writing or contacting a provider. This is not source admission or a forecast. See [canonical contract](docs/CANONICAL_TX_MTX.md).
+
 ## Open the dashboard
 
 Windows PowerShell:
 
 ```powershell
-git clone --branch development/slice-00-trusted-baseline https://github.com/cheneddie/Daily-Market-Data.git
+git clone --branch main https://github.com/cheneddie/Daily-Market-Data.git
 cd Daily-Market-Data
 Start-Process .\dashboard\index.html
 ```
