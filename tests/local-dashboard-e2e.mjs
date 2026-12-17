@@ -38,6 +38,10 @@ try{
  assert.match(await page.locator('#inspections').innerText(),/USER_SUPPLIED_UNVERIFIED/);
  assert.match(await page.locator('#inspections').innerText(),/NOT_PUBLISHED_FOR_SESSION/);
  assert.equal(await page.locator('#files').innerText(),'2');
+ await page.locator('#gap-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('#gap-plan').textContent.includes('LISTED_MISSING_LOCAL'));
+ assert.match(await page.locator('#gap-plan').innerText(),/NO_LISTING/);
+ assert.match(await page.locator('#gap-plan').innerText(),/自動請求：停用/);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await page.screenshot({path:'dashboard-local-synthetic.png',fullPage:true});
  console.log('Local browser E2E PASS (synthetic archive, fixed cutoff, frozen report switching, latest data isolation, null forecasts, no external browser requests)');
