@@ -1,4 +1,4 @@
-# Daily Market Data | Premarket Intelligence V0.1
+# Daily Market Data | Premarket Intelligence V0.2
 
 **Status: UI prototype / synthetic data only. No live trading, no official-data download, no validated edge.**
 
@@ -12,7 +12,15 @@ cd Daily-Market-Data
 Start-Process .\dashboard\index.html
 ```
 
-No web server, packages, credentials, or network calls are needed to open the demo. The JSON export is synthetic. AM/PM, demonstration date, market symbol, expiry, metric mode, evidence dialogs and stock sorting are interactive. The option panel always represents TXO, not a stock option chain; actor examples are static placeholders. No actual schedule is installed.
+No web server, packages, credentials, or network calls are needed to open the demo. The JSON export is synthetic. AM/PM, three distinct price-location cases, market symbol, expiry, metric mode, evidence dialogs, stock sorting and four source-quality scenarios are interactive. The option panel always represents TXO, not a stock option chain; actor examples are computed from synthetic gross long/short OI changes and cash flow, scoped to an illustrative TX aggregate, never a stock futures participant breakdown. No actual schedule is installed.
+
+## V0.2 acceptance and known limitations
+
+- Separate data cutoff (08:10 / 14:25) from report target (08:20 / 14:40).
+- Three distinct prior-value-area cases, dynamic gross long/short/net position example, evidence-clock and cross-market conflicts.
+- Synthetic volume contamination blocks the entire volume-dependent profile; unavailable OI suppresses position and TXO OI displays; unavailable cash flow suppresses dependent comparisons. These switches simulate a policy, not an implemented production validator. TXO panel conservatively blocks volume as well when OI is missing in this prototype; real feature gates must be granular.
+- The exported snapshot carries explicit quality flags and null for gated profile/OI inputs. No predicted probabilities. All case values synthetic.
+- Initial browser CI failed at Playwright OS setup (ubuntu-latest resolved to 26.04); pinned Ubuntu 24.04 to address this. Full browser test must pass before UI approval.
 
 ## Product contract
 
