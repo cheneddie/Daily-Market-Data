@@ -36,11 +36,11 @@ def futures(arc,cutoff):
             # Strict: no inferred session, spread or synthetic continuous contract.
             s="DAY" if session in ("一般","一般交易時段","日盤","Regular","一般交易") else "NIGHT" if session in ("盤後","盤後交易時段","夜盤","After Hours","盤後交易") else None
             if not d or not p or not s or not m.isdigit() or len(m)!=6:continue
-            vals=[number(pick(r,k)) for k in ("開盤價","最高價","最低價","收盤價")]
+            vals=[number(pick(r,"開盤價")),number(pick(r,"最高價")),number(pick(r,"最低價")),number(pick(r,"收盤價","最後成交價"))]
             if any(v is None or v<=0 for v in vals):continue
             o,h,l,z=vals
             if h<max(o,z) or l>min(o,z) or l>h:continue
-            out[d,p,s,m]={"date":d,"product":p,"session":s,"contract":m,"o":o,"h":h,"l":l,"c":z,"range":(h-l)/o,"ret":z/o-1,"volume":number(pick(r,"成交量","成交口數")),"oi":number(pick(r,"未沖銷契約數","未沖銷契約數量")),"evidence":f["sha"]}
+            out[d,p,s,m]={"date":d,"product":p,"session":s,"contract":m,"o":o,"h":h,"l":l,"c":z,"range":(h-l)/o,"ret":z/o-1,"volume":number(pick(r,"成交量","合計成交量","成交口數")),"oi":number(pick(r,"未沖銷契約數","未沖銷契約數量","未沖銷契約量")),"evidence":f["sha"]}
     return out
 CLASSES=["小波動上漲","小波動下跌","小波動盤整","大波動上漲","大波動下跌","大波動盤整"]
 def classify(row,scale):
@@ -84,7 +84,7 @@ def option_snapshot(arc,cutoff):
             session=clean(pick(r,"交易時段","交易時段別") or "")
             cp=clean(pick(r,"買賣權","買權/賣權") or "").upper()
             cp="C" if cp in ("C","CALL","買權") else "P" if cp in ("P","PUT","賣權") else None
-            k=number(pick(r,"履約價","履約價格"));oi=number(pick(r,"未沖銷契約數","未沖銷契約數量"))
+            k=number(pick(r,"履約價","履約價格"));oi=number(pick(r,"未沖銷契約數","未沖銷契約數量","未沖銷契約量"))
             if d and p=="TXO" and m and cp and k and oi is not None and oi>=0 and session in ("一般","一般交易時段","日盤","Regular","一般交易"):
                 rows[d,m,k,cp]=oi
     if not rows:return []
