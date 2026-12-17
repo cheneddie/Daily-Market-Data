@@ -1,17 +1,17 @@
-# Daily Market Data | Premarket Intelligence V0.3 pilot
+# Daily Market Data | Premarket Intelligence Slice 0 trusted-baseline candidate
 
-**Status: Local runnable collection/research pilot + separate synthetic UI. No live trading or validated edge. Live-source integration not yet verified.**
+**Status: offline-only engineering baseline. All external collection, broker login, AI generation and automatic scheduling blocked until source/calendar admission. No trading edge validated.**
 
 ## Windows local pilot
 
-See [Local pilot startup and safety contract](docs/LOCAL_PILOT.md). Start with `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1 -Offline` for offline self-tests and local monitoring. Omit `-Offline` to enable the bounded first-month collection. The old UI below is synthetic and remains separate. All data and API credentials stay local.
+Run `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1` (offline by default; -Offline is equivalent). Open http://127.0.0.1:8765. No live-source admission exists; bootstrap and --online fail closed. See [Slice 0 evidence](docs/DEVELOPMENT_PROGRESS.md) and [known issues](docs/KNOWN_ISSUES.md). Existing local archives are preserved and unverified. For a historical archive replay: `.\\.venv\\Scripts\\python.exe -m dmd_local.app report --slot AM --date 2026-12-17 --data D:\\MarketData` (uses 08:10 cutoff; not a historical live forecast). PM uses 14:25.
 
 ## Open the dashboard
 
 Windows PowerShell:
 
 ```powershell
-git clone --branch premarket-v1 https://github.com/cheneddie/Daily-Market-Data.git
+git clone --branch development/slice-00-trusted-baseline https://github.com/cheneddie/Daily-Market-Data.git
 cd Daily-Market-Data
 Start-Process .\dashboard\index.html
 ```
