@@ -58,11 +58,13 @@ def snapshot(arc,slot,target,with_quotes=False):
     started=now(); cutoff=report_cutoff(slot,target)
     if cutoff>started:raise ValueError("future cutoff prohibited")
     dest=arc.root/"reports";dest.mkdir(exist_ok=True)
-    name=target.astimezone(TW).strftime("%Y%m%dT%H%M")+"_"+slot+".json"
+    if slot not in ("AM","PM","ASIA","LONDON","NY","POST_1630","MANUAL"):raise ValueError("unknown report slot")
+    stamp=target.astimezone(TW).strftime("%Y%m%dT%H%M%S%f" if slot=="MANUAL" else "%Y%m%dT%H%M")
+    name=stamp+"_"+slot+"_slice00.json"
     path=dest/name
     if path.exists():return json.loads(path.read_text(encoding="utf-8"))
     analysis=build(arc,cutoff.isoformat())
-    report={"schema_version":"slice00.1","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
+    report={"schema_version":"slice00.1","data_class":"REAL_UNVERIFIED_OR_LOCAL_FIXTURE","availability_basis":"ARCHIVE_RECEIPT_ONLY","slot":slot,"scheduled":target.isoformat(),"started":started.isoformat(),"cutoff":cutoff.isoformat(),"status":"RESEARCH_ONLY","late":(started-target).total_seconds()>60,"scenario_probabilities":{k:None for k in CLASSES},"decision":"WAIT","analysis":analysis,"global":{"status":"SOURCE_NOT_ADMITTED","quotes":[]},"calendar_status":"UNVERIFIED","reason":"僅限本地封存資料；來源與因果研究資格尚未通過","ai":{"status":"DISABLED","text":"AI 尚未通過資料與數字驗證。"}}
     report["completed"]=now().isoformat()
     report["late"]=report["late"] or (now()-target).total_seconds()>60
     # Atomic publish without replacement, including concurrent manual callers.
@@ -148,7 +150,9 @@ def serve(arc,port):
             else:self.send_error(404);return
             self.send_header("Content-Length",str(len(raw)));self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(raw)
         def log_message(self,*args):pass
-    return ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    server=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    port=server.server_address[1]
+    return server
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=["start","bootstrap","analyze","report","schedule","audit-ticks"])
@@ -157,6 +161,8 @@ def main():
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--offline",action="store_true",help="compatibility flag; local-only is the default")
     parser.add_argument("--online",action="store_true",help="reserved; admission gate is closed in Slice 0")
+    parser.add_argument("--slot",choices=["AM","PM","MANUAL"],default="MANUAL")
+    parser.add_argument("--date",type=dt.date.fromisoformat,help="explicit local date for AM/PM archive replay")
     args=parser.parse_args()
     if args.online or args.command=="bootstrap":parser.error("SOURCE_NOT_ADMITTED: automatic collection disabled; use offline mode")
     if not 1<=args.days<=30:parser.error("--days must be 1..30")
@@ -167,7 +173,14 @@ def main():
     arc=Archive(root)
     if args.command=="audit-ticks":print("files audited:",audit_new(arc,max_files=60));return
     if args.command=="analyze":atomic_json(arc.root/"analysis.json",build(arc,iso()));return
-    if args.command=="report":print(json.dumps(snapshot(arc,"MANUAL",now(),False),ensure_ascii=False));return
+    if args.command=="report":
+        if args.slot=="MANUAL":
+            if args.date:parser.error("--date requires AM or PM")
+            target=now()
+        else:
+            if not args.date:parser.error("AM/PM archive replay requires explicit --date")
+            target=dict(schedule(args.date))[args.slot]
+        print(json.dumps(snapshot(arc,args.slot,target,False),ensure_ascii=False));return
     # Exclusive supervisor lease, OS releases on exit/crash. One collector at a time.
     lock=open(arc.root/"worker.lock","a+b");lock.seek(0);lock.write(b"0");lock.flush();lock.seek(0)
     try:
