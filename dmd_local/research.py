@@ -1,6 +1,6 @@
 """Conservative descriptive QA and expanding-window daily research baseline.
 No historical as-of records are manufactured. Results are exploratory tier B/C."""
-import datetime as dt, json, math, statistics as st
+import datetime as dt, json, math, statistics as st, re
 from collections import defaultdict,Counter
 from .collector import csv_rows,clean
 
@@ -46,12 +46,12 @@ def futures(arc,cutoff):
             session=clean(pick(r,"交易時段","交易時段別") or "")
             # Strict: no inferred session, spread or synthetic continuous contract.
             s="DAY" if session in ("一般","一般交易時段","日盤","Regular","一般交易") else "NIGHT" if session in ("盤後","盤後交易時段","夜盤","After Hours","盤後交易") else None
-            if not d or not p or not s or not m.isdigit() or len(m)!=6:continue
+            if not d or not p or not s or not re.fullmatch(r'20\d{2}(0[1-9]|1[0-2])(?:W[1-5])?',m):continue
             vals=[number(pick(r,"開盤價")),number(pick(r,"最高價")),number(pick(r,"最低價")),number(pick(r,"收盤價","最後成交價"))]
             if any(v is None or v<=0 for v in vals):continue
             o,h,l,z=vals
             if h<max(o,z) or l>min(o,z) or l>h:continue
-            out[d,p,s,m]={"date":d,"product":p,"session":s,"contract":m,"o":o,"h":h,"l":l,"c":z,"range":(h-l)/o,"ret":z/o-1,"volume":number(pick(r,"成交量","合計成交量","成交口數")),"oi":number(pick(r,"未沖銷契約數","未沖銷契約數量","未沖銷契約量")),"evidence":f["sha"]}
+            out[d,p,s,m]={"date":d,"product":p,"session":s,"contract":m,"o":o,"h":h,"l":l,"c":z,"range":(h-l)/o,"ret":z/o-1,"volume":number(pick(r,"一般交易時段成交量")) if s=="DAY" else number(pick(r,"盤後交易時段成交量","成交量","成交口數")),"combined_volume":number(pick(r,"合計成交量")) if s=="DAY" else None,"oi":number(pick(r,"未沖銷契約數","未沖銷契約數量","未沖銷契約量")) if s=="DAY" else None,"evidence":f["sha"]}
     return out
 CLASSES=["小波動上漲","小波動下跌","小波動盤整","大波動上漲","大波動下跌","大波動盤整"]
 def classify(row,scale):
@@ -60,7 +60,8 @@ def classify(row,scale):
     return ("大波動" if row["range"]>=scale else "小波動")+direction
 def research(bars):
     groups=defaultdict(lambda:defaultdict(dict))
-    for (d,p,s,m),r in bars.items():groups[p,s][d][m]=r
+    for (d,p,s,m),r in bars.items():
+        if re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])",m):groups[p,s][d][m]=r
     results=[]
     for (p,s),days in sorted(groups.items()):
         dates=sorted(days);history=[];labels=[];trials=[];prior=None
@@ -83,7 +84,7 @@ def research(bars):
                         trials.append((loss(a),loss(b)))
                     labels.append((actual,feat))
             history.append(r["range"]);prior=current
-        results.append({"product":p,"session":s,"dates":len(dates),"labeled":len(labels),"walk_forward_n":len(trials),"baseline_brier":round(st.mean(x[0] for x in trials),5) if trials else None,"prior_direction_brier":round(st.mean(x[1] for x in trials),5) if trials else None,"class_counts":dict(Counter(x[0] for x in labels)),"status":"EXPLORATORY_ONLY" if trials else "INSUFFICIENT","forecast":None})
+        results.append({"product":p,"session":s,"contract_cohort":"MONTHLY_ONLY","dates":len(dates),"labeled":len(labels),"walk_forward_n":len(trials),"baseline_brier":round(st.mean(x[0] for x in trials),5) if trials else None,"prior_direction_brier":round(st.mean(x[1] for x in trials),5) if trials else None,"class_counts":dict(Counter(x[0] for x in labels)),"status":"EXPLORATORY_ONLY" if trials else "INSUFFICIENT","forecast":None})
     return results
 def option_snapshot(arc,cutoff):
     # Observed subset only; no verified full-chain or simultaneous quotes.
@@ -149,7 +150,7 @@ def build(arc,cutoff):
     ds=sorted(index);pairs=[];dates=sorted({k[0] for k in b if k[1]=="TX" and k[2]=="DAY"})
     for d0,d1 in zip(ds,ds[1:]):
         if d0 not in dates or d1 not in dates or dates.index(d1)-dates.index(d0)!=1:continue
-        prior=sorted(k[3] for k in b if k[:3]==(d0,"TX","DAY"))
+        prior=sorted(k[3] for k in b if k[:3]==(d0,"TX","DAY") and len(k[3])==6)
         if not prior:continue
         m=prior[0];x=b.get((d0,"TX","DAY",m));y=b.get((d1,"TX","DAY",m))
         if x and y:pairs.append((index[d1]/index[d0]-1,y["c"]/x["c"]-1))
