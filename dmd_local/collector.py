@@ -80,6 +80,11 @@ class Archive:
     def status(self):
         with self.conn() as c:return {"coverage":{r["source"]:{"scopes":r["scopes"],"versions":r["versions"]} for r in c.execute("SELECT source,count(DISTINCT scope) AS scopes,count(*) AS versions FROM files WHERE status='ARCHIVED' GROUP BY source")},"files":[dict(r) for r in c.execute("SELECT * FROM files ORDER BY id DESC LIMIT 500")],"jobs":[dict(r) for r in c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 200")],"slots":[dict(r) for r in c.execute("SELECT * FROM slots ORDER BY started DESC LIMIT 50")],"blocks":[dict(r) for r in c.execute("SELECT * FROM blocks")]}
 class BudgetError(Exception): pass
+# Exact admitted endpoint/method pairs only. Empty until Slice 1 evidence review.
+ADMITTED_ENDPOINTS=frozenset()
+def require_admission(method,url):
+    if (method.upper(),url) not in ADMITTED_ENDPOINTS:
+        raise PermissionError("SOURCE_NOT_ADMITTED: external download disabled pending source evidence")
 class Collector:
     def __init__(self,arc,delay=10,session=None):
         self.a=arc; self.delay=max(10,delay);self.http=session or requests.Session()
@@ -97,8 +102,7 @@ class Collector:
             c.execute("INSERT INTO requests(host,epoch) VALUES(?,?)",(host,time.time()))
             return c.execute("SELECT last_insert_rowid()").fetchone()[0]
     def request(self,url,method="GET",params=None,data=None,referer=None,limit=300_000_000):
-        # Default-deny admission. No live source has completed the source contract.
-        raise PermissionError("SOURCE_NOT_ADMITTED: external download disabled in Slice 0")
+        require_admission(method,url)
         host=urlparse(url).hostname
         if host not in ("www.taifex.com.tw","www.twse.com.tw","api.twelvedata.com"):raise ValueError("host not allowlisted")
         import shutil
