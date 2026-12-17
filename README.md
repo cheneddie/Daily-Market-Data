@@ -6,6 +6,10 @@
 
 Run `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1` (offline by default; -Offline is equivalent). Open http://127.0.0.1:8765. No live-source admission exists; bootstrap and --online fail closed. See [Slice 0 evidence](docs/DEVELOPMENT_PROGRESS.md) and [known issues](docs/KNOWN_ISSUES.md). Existing local archives are preserved and unverified. For a historical archive replay: `.\\.venv\\Scripts\\python.exe -m dmd_local.app report --slot AM --date 2026-12-17 --data D:\\MarketData` (uses 08:10 cutoff; not a historical live forecast). PM uses 14:25.
 
+## Manual TX/MTX source evidence (offline)
+
+See [source evidence pilot](docs/SOURCE_EVIDENCE_PILOT.md). Inspect a manually downloaded CSV with `python -m dmd_local.source_probe --data D:\\MarketData --csv D:\\Downloads\\TX.csv --product TX --start YYYY-MM-DD --end YYYY-MM-DD`. Use actual selected dates. In the local dashboard click 刷新來源證據. These files are isolated from the research archive and never admit a live source.
+
 ## Open the dashboard
 
 Windows PowerShell:
