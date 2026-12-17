@@ -31,10 +31,10 @@ def futures(arc,cutoff):
     out={}
     for f,rows in records(arc,"fut_daily",cutoff):
         for r in rows:
-            d=day(pick(r,"交易日期","日期"));p=clean(pick(r,"契約","商品代號") or "");m=clean(pick(r,"到期月份(週別)","到期月份","到期月份（週別）") or "")
+            d=day(pick(r,"交易日期","日期"));p=clean(pick(r,"契約","契約代號","商品代號") or "");m=clean(pick(r,"到期月份(週別)","到期月份","到期月份（週別）") or "")
             session=clean(pick(r,"交易時段","交易時段別") or "")
             # Strict: no inferred session, spread or synthetic continuous contract.
-            s="DAY" if session in ("一般","一般交易時段","日盤","Regular") else "NIGHT" if session in ("盤後","盤後交易時段","夜盤","After Hours") else None
+            s="DAY" if session in ("一般","一般交易時段","日盤","Regular","一般交易") else "NIGHT" if session in ("盤後","盤後交易時段","夜盤","After Hours","盤後交易") else None
             if not d or not p or not s or not m.isdigit() or len(m)!=6:continue
             vals=[number(pick(r,k)) for k in ("開盤價","最高價","最低價","收盤價")]
             if any(v is None or v<=0 for v in vals):continue
