@@ -18,7 +18,14 @@ class Streaming(unittest.TestCase):
             for _ in range(32):sha.update(b"x"*1048576)
             self.assertEqual(h,sha.hexdigest())
             self.assertLess(peak,4*1048576)
-            print(f"STREAM 32MiB python allocation peak={peak} bytes")
+            tracemalloc.start()
+            try:
+                old=b"".join([b"x"*1048576 for _ in range(32)])
+                _,old_peak=tracemalloc.get_traced_memory()
+            finally:tracemalloc.stop()
+            self.assertEqual(hashlib.sha256(old).hexdigest(),h)
+            self.assertGreater(old_peak,peak)
+            print(f"STREAM 32MiB python allocation peak={peak} bytes; buffered baseline peak={old_peak} bytes")
     def test_cap_failure_and_disconnect_cleanup(self):
         with tempfile.TemporaryDirectory() as d:
             count=[]
@@ -55,4 +62,14 @@ class Streaming(unittest.TestCase):
                 with self.assertRaises(ValueError):c.request_to_file("https://www.taifex.com.tw/fixture.zip",limit=5)
             with a.conn() as conn:self.assertEqual(conn.execute("SELECT bytes FROM requests").fetchone()[0],6)
             self.assertEqual(list(Path(d).glob("*.part")),[])
+    def test_429_stops_before_next_request(self):
+        from dmd_local.collector import BudgetError
+        with tempfile.TemporaryDirectory() as d:
+            a=Archive(d);http=MagicMock();r=Mock();r.status_code=429;r.headers={"Retry-After":"3600"}
+            http.request.return_value.__enter__.return_value=r
+            with patch("dmd_local.collector.require_admission"),patch("shutil.disk_usage",return_value=Mock(free=100_000_000_000,total=200_000_000_000)):
+                with self.assertRaises(BudgetError):Collector(a,session=http).request_to_file("https://www.taifex.com.tw/fixture.zip")
+                with self.assertRaises(BudgetError):Collector(Archive(d),session=http).request_to_file("https://www.taifex.com.tw/fixture.zip")
+            self.assertEqual(http.request.call_count,1)
+            self.assertGreater(a.status()["blocks"][0]["until"],time.time()+3500)
 if __name__=="__main__":unittest.main()
