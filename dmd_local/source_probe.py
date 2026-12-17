@@ -30,7 +30,7 @@ def uint(s):
     if s in MISSING:return None
     if not re.fullmatch(r"\d+|\d{1,3}(,\d{3})+",s):raise ValueError("not an unsigned integer")
     return int(s.replace(",",""))
-def inspect(raw,product,start,end):
+def inspect(raw,product,start,end,*,mixed_scope=False):
     if product not in ("TX","MTX"):raise ValueError("only TX or MTX")
     start,end=dt.date.fromisoformat(start),dt.date.fromisoformat(end)
     if not start<=end or (end-start).days>=31:raise ValueError("scope must be <=31 calendar days")
@@ -56,6 +56,8 @@ def inspect(raw,product,start,end):
         def val(k):return record[fields[k]].strip() if k in fields else ""
         p=val("product");d=parse_date(val("date"));m=val("contract")
         s={"一般":"DAY","一般交易時段":"DAY","一般交易":"DAY","日盤":"DAY","盤後":"NIGHT","盤後交易時段":"NIGHT","盤後交易":"NIGHT","夜盤":"NIGHT"}.get(val("session"))
+        if mixed_scope and (p!=product or (d and not start.isoformat()<=d<=end.isoformat())):
+            excluded.append({"line":line,"reason":"OUTSIDE_REQUESTED_SCOPE"});continue
         if p!=product or not d or not start.isoformat()<=d<=end.isoformat() or not s:
             errors.append({"line":line,"reason":"PRODUCT_DATE_SESSION_SCOPE"});continue
         if re.fullmatch(r"20\d{2}(0[1-9]|1[0-2])/20\d{2}(0[1-9]|1[0-2])",m):

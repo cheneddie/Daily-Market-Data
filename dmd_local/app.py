@@ -175,6 +175,23 @@ def serve(arc,port):
                 out["schedule_status"]="DISABLED_CALENDAR_AND_SOURCE_NOT_ADMITTED"
                 out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
                 raw=json.dumps(out,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+            elif self.path.split("?",1)[0]=="/api/canonical-evidence":
+                from urllib.parse import urlsplit,parse_qs
+                from .canonical_evidence import build as canonical_build,aware
+                try:
+                    q=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=3)
+                    if set(q)-{"start","end","cutoff"} or any(len(v)!=1 for v in q.values()):raise ValueError("invalid query")
+                    t=now();end=q.get("end",[str(t.date())])[0]
+                    start=q.get("start",[str(dt.date.fromisoformat(end)-dt.timedelta(days=29))])[0]
+                    cutoff=aware(q["cutoff"][0]) if "cutoff" in q else t
+                    if cutoff>t:raise ValueError("future cutoff")
+                    result=canonical_build(arc.root,start,end,cutoff)
+                    rows=result.pop("rows");result["row_count"]=len(rows);result["rows_preview"]=rows[:40]
+                    for product in result["products"].values():
+                        errors=product.pop("errors");product["error_count"]=len(errors);product["errors_preview"]=errors[:10]
+                    raw=json.dumps(result,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
+                except (ValueError,TypeError,OverflowError):
+                    self.send_error(400,"Invalid scope or cutoff");return
             elif self.path=="/api/manual-probe":
                 from .manual_probe import latest_observation
                 raw=json.dumps(latest_observation(arc.root),ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
