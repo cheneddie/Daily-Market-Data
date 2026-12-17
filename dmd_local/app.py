@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 from .collector import Archive,Collector,now,TW,iso
 from .research import build,CLASSES
+from .tick_audit import audit_new
 import requests
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -91,6 +92,7 @@ def download_loop(arc,stop,days):
                     atomic_json(arc.root/"analysis.json",build(arc,iso()))
             if time.monotonic()>=next_bootstrap:
                 collector.bootstrap(days)
+                audit_new(arc,max_files=2)
                 atomic_json(arc.root/"analysis.json",build(arc,iso()))
                 # Resume incomplete bounded backfill at most every six hours; not an hourly full scrape.
                 next_bootstrap=time.monotonic()+21600
@@ -115,7 +117,13 @@ def serve(arc,port):
                 for p in sorted((arc.root/"reports").glob("*.json"),reverse=True)[:10]:
                     try:reports.append(json.loads(p.read_text(encoding="utf-8")))
                     except (OSError,ValueError):pass
-                out["reports"]=reports;out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
+                out["reports"]=reports
+                out["tick_audits"]=[]
+                for p in sorted((arc.root/"tick_audit").glob("*.json"),key=lambda p:p.stat().st_mtime,reverse=True)[:30]:
+                    try:
+                        j=json.loads(p.read_text(encoding="utf-8"));groups=j.pop("groups",[]);j["group_count"]=len(groups);j["odd_bs"]=sum(g["odd_bs"] for g in groups);out["tick_audits"].append(j)
+                    except (OSError,ValueError,KeyError):pass
+                out["schedule"]=[{"name":n,"time":t.isoformat()} for n,t in sorted(schedule(now().date())+collection_schedule(now().date()),key=lambda x:x[1])]
                 raw=json.dumps(out,ensure_ascii=False,allow_nan=False).encode();self.send_response(200);self.send_header("Content-Type","application/json; charset=utf-8")
             elif self.path=="/prototype":
                 raw=(ROOT/"dashboard"/"index.html").read_bytes();self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
@@ -125,7 +133,7 @@ def serve(arc,port):
     return ThreadingHTTPServer(("127.0.0.1",port),Handler)
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("command",choices=["start","bootstrap","analyze","report","schedule"])
+    parser.add_argument("command",choices=["start","bootstrap","analyze","report","schedule","audit-ticks"])
     parser.add_argument("--data",default=os.environ.get("DMD_DATA_DIR",str(Path.home()/"DMD-MarketData")))
     parser.add_argument("--days",type=int,default=30)
     parser.add_argument("--port",type=int,default=8765)
@@ -137,6 +145,7 @@ def main():
     root=Path(args.data).resolve()
     if root==ROOT or ROOT in root.parents:parser.error("data must stay outside Git repository")
     arc=Archive(root)
+    if args.command=="audit-ticks":print("files audited:",audit_new(arc,max_files=60));return
     if args.command=="analyze":atomic_json(arc.root/"analysis.json",build(arc,iso()));return
     if args.command=="report":print(json.dumps(snapshot(arc,"MANUAL",now(),not args.offline),ensure_ascii=False));return
     # Exclusive supervisor lease, OS releases on exit/crash. One collector at a time.
