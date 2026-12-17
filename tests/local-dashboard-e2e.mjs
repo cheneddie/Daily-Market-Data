@@ -31,6 +31,13 @@ try{
  assert.equal(await page.locator('#qa tbody td').first().innerText(),'2');
  assert.equal(await page.locator('#scenarios tbody tr').count(),6);
  assert.equal(await page.locator('#scenarios tbody td:nth-child(2)').allTextContents().then(x=>x.every(v=>v==='UNKNOWN')),true);
+ await page.locator('#inspect-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('#inspections').textContent.includes('INSPECTION_ONLY'));
+ await page.locator('#inspections summary').first().click();
+ assert.match(await page.locator('#inspections').innerText(),/202608W2/);
+ assert.match(await page.locator('#inspections').innerText(),/USER_SUPPLIED_UNVERIFIED/);
+ assert.match(await page.locator('#inspections').innerText(),/NOT_PUBLISHED_FOR_SESSION/);
+ assert.equal(await page.locator('#files').innerText(),'2');
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await page.screenshot({path:'dashboard-local-synthetic.png',fullPage:true});
  console.log('Local browser E2E PASS (synthetic archive, fixed cutoff, frozen report switching, latest data isolation, null forecasts, no external browser requests)');
