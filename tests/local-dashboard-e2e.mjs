@@ -42,6 +42,10 @@ try{
  await page.waitForFunction(()=>document.querySelector('#gap-plan').textContent.includes('LISTED_MISSING_LOCAL'));
  assert.match(await page.locator('#gap-plan').innerText(),/NO_LISTING/);
  assert.match(await page.locator('#gap-plan').innerText(),/自動請求：停用/);
+ await page.locator('#probe-refresh').click();
+ await page.waitForFunction(()=>document.querySelector('#probe-status').textContent.includes('BODY_ARCHIVED_UNVERIFIED'));
+ assert.match(await page.locator('#probe-status').innerText(),/未准入/);
+ assert.match(await page.locator('#probe-status').innerText(),/FORMAT_INSPECTION_ONLY/);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  await page.screenshot({path:'dashboard-local-synthetic.png',fullPage:true});
  console.log('Local browser E2E PASS (synthetic archive, fixed cutoff, frozen report switching, latest data isolation, null forecasts, no external browser requests)');
