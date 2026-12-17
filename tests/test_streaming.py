@@ -1,6 +1,6 @@
 import hashlib,tempfile,tracemalloc,unittest,zipfile,time
 from pathlib import Path
-from unittest.mock import Mock,patch
+from unittest.mock import Mock,MagicMock,patch
 from dmd_local.streaming import spool
 from dmd_local.collector import Archive,Collector
 
@@ -48,7 +48,7 @@ class Streaming(unittest.TestCase):
             http.request.assert_not_called()
     def test_mock_http_counts_partial_download(self):
         with tempfile.TemporaryDirectory() as d:
-            a=Archive(d);http=Mock();r=Mock();r.status_code=200;r.iter_content.return_value=iter([b"123",b"456"])
+            a=Archive(d);http=MagicMock();r=Mock();r.status_code=200;r.iter_content.return_value=iter([b"123",b"456"])
             http.request.return_value.__enter__.return_value=r
             c=Collector(a,session=http)
             with patch("dmd_local.collector.require_admission"),patch("shutil.disk_usage",return_value=Mock(free=100_000_000_000,total=200_000_000_000)):
