@@ -38,4 +38,46 @@ class SliceZero(unittest.TestCase):
             x=a.status()
             self.assertEqual(len(x["files"]),500)
             self.assertEqual(x["coverage"]["fut_tick"]["scopes"],520)
+    def test_timestamp_precision_and_offsets(self):
+        from dmd_local.research import eligible_received
+        cutoff="2026-12-17T08:10:00+08:00"
+        self.assertTrue(eligible_received("2026-12-17T00:10:00Z",cutoff))
+        self.assertTrue(eligible_received("2026-12-17T08:10:00.000000+08:00",cutoff))
+        self.assertFalse(eligible_received("2026-12-17T08:10:00.000001+08:00",cutoff))
+        self.assertFalse(eligible_received("2026-12-17T08:09:00",cutoff))
+    def test_pm_and_immutable_report(self):
+        from dmd_local.app import report_cutoff
+        t=dt.datetime(2026,12,17,14,40,tzinfo=TW)
+        self.assertEqual(report_cutoff("PM",t).strftime("%H:%M"),"14:25")
+        with tempfile.TemporaryDirectory() as root:
+            a=Archive(root)
+            with patch("dmd_local.app.now",return_value=t):
+                first=snapshot(a,"PM",t)
+            with patch("dmd_local.app.now",return_value=t+dt.timedelta(hours=1)),patch("dmd_local.app.build",side_effect=AssertionError("frozen report rebuilt")):
+                self.assertEqual(snapshot(a,"PM",t),first)
+    def test_bootstrap_offline_and_online_fail_closed(self):
+        for args in [["bootstrap","--offline"],["start","--online"]]:
+            with patch("sys.argv",["dmd"]+args),patch("dmd_local.app.Collector") as c,patch("sys.stderr"):
+                with self.assertRaises(SystemExit):main()
+                c.assert_not_called()
+    def test_broker_gate(self):
+        from dmd_local.shioaji_recorder import run
+        with self.assertRaises(PermissionError):run("unused",["TX"])
+    def test_no_auto_workers_default(self):
+        with tempfile.TemporaryDirectory() as root,patch("sys.argv",["dmd","start","--data",root]),patch("dmd_local.app.serve") as serve,patch("dmd_local.app.threading.Thread") as th,patch("builtins.print"):
+            main()
+            th.assert_not_called()
+            serve.return_value.serve_forever.assert_called_once()
+    def test_cutoff_negative_control(self):
+        # Demonstrate fixture detects a bypass, not just a green nominal path.
+        from dmd_local.research import futures
+        with tempfile.TemporaryDirectory() as root:
+            a=Archive(root);c=Collector(a)
+            raw="日期,契約代號,到期月份(週別),交易時段,開盤價,最高價,最低價,最後成交價\n2026/12/16,TX,202612,一般,37000,37100,36900,37050\n".encode("cp950")
+            c.collect("fut_daily","future",lambda:raw)
+            with a.conn() as db:db.execute("UPDATE files SET received='2026-12-17T08:11:00+08:00'")
+            cutoff="2026-12-17T08:10:00+08:00"
+            self.assertEqual(len(futures(a,cutoff)),0)
+            with patch("dmd_local.research.eligible_received",return_value=True):
+                self.assertEqual(len(futures(a,cutoff)),1)
 if __name__=="__main__":unittest.main()
