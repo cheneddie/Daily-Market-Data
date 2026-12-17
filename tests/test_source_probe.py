@@ -31,9 +31,9 @@ class Probe(unittest.TestCase):
         self.assertEqual(len(r["errors"]),3)
     def test_spread_and_bad_contract(self):
         row="2026/08/10,MTX,202608,一般,100,110,90,105,150,100,50,500"
-        r=check(row.replace("202608","202608/202609"),row.replace("202608","202613"))
+        r=check(row.replace("202608","202608/202609"),row.replace("202608","202613"),row.replace("202608","202608W3"))
         self.assertEqual(len(r["excluded"]),1)
-        self.assertEqual(len(r["errors"]),1)
+        self.assertEqual(len(r["errors"]),2)
     def test_bad_header_and_width(self):
         with self.assertRaises(ValueError):inspect(b"<html>error</html>","TX","2026-08-10","2026-08-10")
         r=check("2026/08/10,MTX")
