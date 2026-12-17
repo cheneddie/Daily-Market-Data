@@ -10,6 +10,10 @@ Run `powershell -ExecutionPolicy Bypass -File .\\start-local.ps1` (offline by de
 
 See [source evidence pilot](docs/SOURCE_EVIDENCE_PILOT.md). Inspect a manually downloaded CSV with `python -m dmd_local.source_probe --data D:\\MarketData --csv D:\\Downloads\\TX.csv --product TX --start YYYY-MM-DD --end YYYY-MM-DD`. Use actual selected dates. In the local dashboard click 刷新來源證據. These files are isolated from the research archive and never admit a live source.
 
+## Gap planner and optional one-shot source evidence
+
+See [Gap planner and manual probe](docs/GAP_PLANNER_AND_MANUAL_PROBE.md). Default remains offline. Run `python -m dmd_local.gap_planner --data D:\\MarketData plan --verify-hash` to inspect archive gaps without network. For an explicitly operator-approved single public CSV GET after reviewing provider terms, use `python -m dmd_local.manual_probe --data D:\\MarketData --acknowledge-public-data-terms` (one attempt per 24h; no automatic requests or admission). Dashboard buttons read existing evidence only.
+
 ## Open the dashboard
 
 Windows PowerShell:
