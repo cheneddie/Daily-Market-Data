@@ -163,21 +163,33 @@ class Collector:
             self.a.log(s,k,"ERROR",type(e).__name__+": "+str(e)[:160] if not isinstance(e,requests.RequestException) else type(e).__name__)
         finally:
             if temp and temp.exists():temp.unlink()
-    def ranges(self,start,end,refresh=False):
+    def ranges(self,start,end,refresh=False,only=None):
         k=f"{start}/{end}"
         def post(path,ref,data):return self.request(BASE+"/cht/3/"+path,"POST",data=data,referer=BASE+"/cht/3/"+ref)
         args={"queryStartDate":slash(start),"queryEndDate":slash(end)}
         for s,stem in INST.items():
+            if only and s not in only:continue
             try:self.collect(s,k,lambda stem=stem,s=s:post(stem+"Down",stem+"View",{**args,**({"commodityId":""} if s.startswith("inst_") else {})}),refresh=refresh)
             except BudgetError:return
         for s,path,ref in [("fut_daily","futDataDown","futDailyMarketView"),("opt_daily","dlOptDataDown","optDailyMarketView")]:
+            if only and s not in only:continue
             try:self.collect(s,k,lambda path=path,ref=ref:post(path,ref,{**args,"down_type":"1","commodity_id":"","commodity_id2":""}),refresh=refresh)
             except BudgetError:return
     def ticks(self,start,end):
         lists={}
         for s,page in PAGES.items():
             try:
-                dates=extract_dates(decode(self.request(BASE+page,limit=5_000_000)))
+                cache=self.a.root/(s+"_publication.json")
+                cached=None
+                if cache.exists():
+                    try:
+                        j=json.loads(cache.read_text(encoding="utf-8"))
+                        if time.time()-j["time"]<1800:cached=[dt.date.fromisoformat(d) for d in j["dates"]]
+                    except (ValueError,KeyError,OSError):pass
+                if cached is None:
+                    dates=extract_dates(decode(self.request(BASE+page,limit=5_000_000)))
+                    if dates:cache.write_text(json.dumps({"time":time.time(),"dates":[str(d) for d in dates]}),encoding="utf-8")
+                else:dates=cached
                 if not dates or max(dates)<end-dt.timedelta(days=7):
                     self.a.log(s,str(end),"ERROR","publication list missing or stale; no guessed downloads");continue
                 lists[s]=[d for d in dates if start<=d<=end]
@@ -200,9 +212,19 @@ class Collector:
         end=now().date()-dt.timedelta(days=1);start=end-dt.timedelta(days=days-1)
         self.ranges(start,end)
         self.index(start,end)
+        self.stocks(start,end)
         self.ticks(start,end)
-    def daily_refresh(self):
+    def stocks(self,start,end):
+        for symbol in ("2330","2454","2317","2308","2382"):
+            d=start.replace(day=1)
+            while d<=end:
+                k=symbol+"/"+d.strftime("%Y-%m")
+                try:self.collect("twse_stock",k,lambda d=d,symbol=symbol:self.request("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY",params={"date":d.strftime("%Y%m%d"),"stockNo":symbol,"response":"json"}),kind="json")
+                except BudgetError:return
+                d=(d.replace(day=28)+dt.timedelta(days=4)).replace(day=1)
+    def daily_refresh(self,slot):
         d=now().date()
-        self.ranges(d,d,refresh=True)
-        self.index(d,d)
-        if now().hour>=17:self.ticks(d,d)
+        if slot=="AH_FLOW":self.ranges(d,d,refresh=True,only={"inst_fut_ah","inst_opt_ah"})
+        elif slot=="DAY_FLOW":self.ranges(d,d,refresh=True,only={"inst_fut_day","inst_opt_day"})
+        elif slot=="POST_1630":self.ranges(d,d,refresh=True);self.index(d,d)
+        elif slot=="TICK_RELEASE":self.ticks(d,d)
