@@ -14,3 +14,10 @@ with patch("dmd_local.app.now",return_value=dt.datetime(2026,12,17,15,0,tzinfo=T
     snapshot(a,"AM",dt.datetime(2026,12,17,8,20,tzinfo=TW))
     snapshot(a,"PM",dt.datetime(2026,12,17,14,40,tzinfo=TW))
 atomic_json(a.root/"analysis.json",build(a,"2026-12-17T15:00:00+08:00"))
+
+from dmd_local.source_probe import ingest
+p=a.root/"fixture_source.csv"
+p.write_bytes(("日期,契約代號,到期月份(週別),交易時段,開盤價,最高價,最低價,最後成交價,合計成交量,未沖銷契約數\n"
+    "2026/08/10,MTX,202608W2,盤後,100,110,90,105,10,-\n").encode("cp950"))
+ingest(a.root,p,"MTX","2026-08-10","2026-08-10")
+p.unlink()
