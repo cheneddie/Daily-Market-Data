@@ -103,7 +103,7 @@ class Collector:
         try:
             headers={"User-Agent":"DMD-local-research/0.3 (single-worker; low-rate)"}
             if referer:headers["Referer"]=referer
-            with self.http.request(method,url,params=params,data=data,headers=headers,timeout=(15,90),stream=True,allow_redirects=False) as r:
+            with self.http.request(method,url,params=params,data=data,headers=headers,timeout=(5,12) if host=="api.twelvedata.com" else (15,90),stream=True,allow_redirects=False) as r:
                 if r.status_code in (403,429):
                     until=time.time()+ (86400*365 if r.status_code==403 else 1800)
                     if r.status_code==429:
@@ -126,6 +126,9 @@ class Collector:
             with self.a.conn() as c:c.execute("UPDATE requests SET bytes=? WHERE rowid=?",(n,rid))
     def collect(self,s,k,fetch,kind="csv",refresh=False):
         if not refresh and self.a.existing(s,k):return
+        if refresh:
+            last=self.a.existing(s,k)
+            if last and (now()-dt.datetime.fromisoformat(last["received"])).total_seconds()<1800:return
         # Failure cooldown prevents restart/retry storms; no automatic immediate retry.
         with self.a.conn() as c:
             prev=c.execute("SELECT time,status FROM jobs WHERE source=? AND scope=? ORDER BY id DESC LIMIT 1",(s,k)).fetchone()
@@ -150,7 +153,10 @@ class Collector:
             else:
                 j=json.loads(raw);rows=len(j.get("data",[])) if isinstance(j,dict) else len(j)
                 if not rows:raise ValueError("no JSON records")
-            temp=self.a.root/("incoming."+kind);temp.write_bytes(raw);self.a.register(s,k,temp,rows)
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=self.a.root,suffix="."+kind,delete=False) as fp:
+                temp=Path(fp.name);fp.write(raw)
+            self.a.register(s,k,temp,rows)
         except BudgetError as e:self.a.log(s,k,"DEFERRED",str(e));raise
         except Exception as e:
             # Do not log request URLs, which can contain provider credentials.
@@ -168,16 +174,21 @@ class Collector:
             try:self.collect(s,k,lambda path=path,ref=ref:post(path,ref,{**args,"down_type":"1","commodity_id":"","commodity_id2":""}),refresh=refresh)
             except BudgetError:return
     def ticks(self,start,end):
+        lists={}
         for s,page in PAGES.items():
             try:
                 dates=extract_dates(decode(self.request(BASE+page,limit=5_000_000)))
                 if not dates or max(dates)<end-dt.timedelta(days=7):
                     self.a.log(s,str(end),"ERROR","publication list missing or stale; no guessed downloads");continue
-                for d in reversed(dates):
-                    if start<=d<=end:
-                        self.collect(s,str(d),lambda d=d,s=s:self.request(tick_url(s,d),referer=BASE+page),"zip")
+                lists[s]=[d for d in dates if start<=d<=end]
             except BudgetError as e:self.a.log(s,str(end),"DEFERRED",e);return
             except Exception as e:self.a.log(s,str(end),"ERROR",type(e).__name__)
+        # Alternate futures/options for each date so neither family starves.
+        for d in sorted(set(x for ds in lists.values() for x in ds),reverse=True):
+            for s,dates in lists.items():
+                if d not in dates:continue
+                try:self.collect(s,str(d),lambda d=d,s=s:self.request(tick_url(s,d),referer=BASE+PAGES[s]),"zip")
+                except BudgetError:return
     def index(self,start,end):
         d=start.replace(day=1)
         while d<=end:
@@ -190,3 +201,8 @@ class Collector:
         self.ranges(start,end)
         self.index(start,end)
         self.ticks(start,end)
+    def daily_refresh(self):
+        d=now().date()
+        self.ranges(d,d,refresh=True)
+        self.index(d,d)
+        if now().hour>=17:self.ticks(d,d)
